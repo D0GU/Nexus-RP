@@ -112,3 +112,17 @@ Measured on DeepSeek V4.1 Flash, same story, 4-6 turns each:
 ## Describe the scene (added 2026-12-12)
 - Composer button **Describe** (eye) + ▾ menu: the scene / the people here / the place / something specific. A narrator pass (`mode: 'describe'`, `server/describe.js`) paints the current moment in 120-250 words: present tense, sensory, consistent with world, cards, persona, summary, codex and recent chat; no dialogue, no events, nothing decided for the user.
 - Saved as a scene message (role `system`, `meta.describe`) rendered as a card; later replies read it as a bracketed note, so they stay consistent with the details. Per card: describe again (keeps versions), edit, hide from the model (reading only), remove. Works in character chats and stories. ~$0.0002-0.0004 each.
+
+## Users (added 2026-12-12)
+- Username + password login. Accounts and sessions in `accounts.sqlite`; each user's content in its own `users/<id>.sqlite`, so no query can reach another user's data. Media is served only if the user's own data references it.
+- Admins manage users in Settings → Users (add, password, admin, disable, delete keeps the data file renamed `.deleted-<date>`). Per-user monthly limit is a hard stop; the admin's own soft cap only warns.
+- The OpenRouter key is shared and admin-only; spend is recorded per user.
+
+## Galleries (added 2026-12-12)
+- Per character, like SillyTavern's: upload, drag and drop, paste. ComfyUI portraits can be kept; replaced portraits stay in the gallery.
+- Lightbox with captions, reorder, download, delete, use as portrait. "Show in chat" posts a picture card; the model reads only the caption.
+- Clicking a character's avatar in a chat opens their gallery.
+
+## Quick start guide (added 2026-12-12)
+- Shown after login once per browser session until the user ticks "Don't show this when I log in" (stored per user in settings `ui.guideHidden`). Always available from "? Quick start" in the sidebar.
+- Sidebar "New character" opens a menu: forge from an idea, import cards, blank character.
