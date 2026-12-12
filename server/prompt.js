@@ -1,6 +1,8 @@
 // Prompt assembly. The order of the stack IS the order sent; markers are filled at send time.
 // Blocks are placed at the top (system), at a depth inside the history, or at the end (reply notes
 // appended to the final user turn, the strongest position).
+import { echoRule } from './voice/echo.js';
+import { runawayStops } from './runaway.js';
 import { q, one, J, getSetting } from './db.js';
 import { activate } from './lore.js';
 import { normalizeProfile, applyNudges } from './voice/profile.js';
@@ -142,7 +144,7 @@ function driftLines(m, name) {
 }
 
 // Build the voice block for a speaker (character or persona)
-export function voiceBlock({ name, profile, nudges, mood, lines, recentTexts, query, recentLineIds = [], drift = true, mesExample = '', k = 4 }) {
+export function voiceBlock({ name, profile, nudges, mood, lines, recentTexts, query, recentLineIds = [], drift = true, mesExample = '', k = 4, userName = null }) {
   const p = normalizeProfile({ ...profile, sliders: applyNudges(normalizeProfile(profile).sliders, nudges || {}) });
   // p carries the nudged sliders already, so the brief gets no nudges a second time
   const parts = [`<voice name="${name}">`, compileVoiceBrief(p, { name, mood })];
@@ -150,6 +152,7 @@ export function voiceBlock({ name, profile, nudges, mood, lines, recentTexts, qu
   const allowed = cds.filter((s) => s.allowed).map((s) => `"${s.phrase}"`);
   if (allowed.length) parts.push(`Signature phrases ${name} may use (at most one, only if it fits naturally): ${allowed.join(', ')}.`);
   if (p.never.length) parts.push(`${name} never says: ${p.never.map((x) => `"${x}"`).join(', ')}.`);
+  if (userName) { const er = echoRule(p.echo, name, userName); if (er) parts.push(er); }
   let chosen = [];
   if (lines?.length) {
     chosen = pickLines(lines, { query, mood, recentIds: recentLineIds, k });
@@ -219,7 +222,7 @@ export function assemble({ chat, speaker, mode = 'reply', history, persona, memb
     voice = voiceBlock({ name: speaker.name, profile: J(speaker.voice, {}), nudges: scene.nudges?.[speaker.id], mood: scene.mood, lines,
       recentTexts: history.filter((m) => m.role === 'char' && m.character_id === speaker.id).slice(-5).map((m) => m.content),
       query: history.filter((m) => m.role !== 'char' || m.character_id !== speaker.id).slice(-2).map((m) => m.content).join(' '),
-      recentLineIds, drift: settings.drift !== false, mesExample: speaker.mes_example });
+      recentLineIds, drift: settings.drift !== false, mesExample: speaker.mes_example, userName: names.user });
   }
 
   let codexIds = [];
@@ -330,6 +333,6 @@ export function assemble({ chat, speaker, mode = 'reply', history, persona, memb
     messages: msgs, prefill, blocks: blocks.map(({ text, ...b }) => ({ ...b, preview: text.slice(0, 400) })),
     budget: { context: contextLimit, used, historyKept: kept.length, historyDropped: dropped, lore: lore.list.map((e) => ({ id: e.id, book: e.book, comment: e.comment || J(e.keys, [])[0] || '' })) },
     keptIds: kept.map((m) => m.id), lineIds: voice?.lineIds || [], codexIds, meter: voice?.meter || null, never,
-    stop: isGroup || true ? [`\n${names.user}:`, ...(members.filter((c) => c.id !== speaker.id).map((c) => `\n${c.name}:`))].slice(0, 4) : [],
+    stop: runawayStops(names.user, members.filter((c) => c.id !== speaker.id).map((c) => c.name)),
   };
 }

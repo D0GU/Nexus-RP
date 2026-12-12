@@ -54,6 +54,12 @@ export function voiceEditor({ profile, name, onChange }) {
     sliders.append(h('label.vslider', h('span.ctl-label', h('span', s.label), val), input, h('span.vs-ends', h('span', s.lo), h('span', s.hi))));
   }
 
+  // --- echoing
+  const ECHO = [['never', 'Never'], ['rare', 'Very rarely'], ['allow', 'Don’t filter']];
+  if (!p.echo) p.echo = 'rare';
+  const echoSeg = h('div.seg', ECHO.map(([v, label]) => h('button' + (p.echo === v ? '.on' : ''), { type: 'button', title: v === 'rare' ? 'At most once in about 30 replies' : '', on: { click: (e) => {
+    p.echo = v; [...e.currentTarget.parentNode.children].forEach((b, j) => b.classList.toggle('on', ECHO[j][0] === v)); changed(); } } }, label)));
+
   // --- contractions
   const contr = h('div.seg', CONTRACTIONS.map((label, i) => h('button' + (p.contractions === i ? '.on' : ''), { type: 'button', on: { click: (e) => {
     p.contractions = i; [...e.currentTarget.parentNode.children].forEach((b, j) => b.classList.toggle('on', j === i)); changed(); } } }, label)));
@@ -129,6 +135,7 @@ export function voiceEditor({ profile, name, onChange }) {
         section('Voice', summary, diction),
         section('Sliders', h('p.hint', 'Each slider becomes a concrete rate the model can follow (“most lines under 6 words”), and the same numbers are the voice meter’s targets.'), sliders),
         section('Contractions', contr),
+        section('Echoing', h('p.hint', 'Repeating or rephrasing what you just said (“A dead courier?”) instead of answering. Caught after the model writes; only that line is rewritten.'), echoSeg),
         section('Fillers', h('p.hint', 'Discourse markers they actually use. Sent as “now and then”, never as a quota.'), fillers),
         section('Signature phrases', h('p.hint', 'Catchphrases on a cooldown: left out of the prompt until enough replies have passed, so they never turn into a tic.'), sigBox),
         section('Always says', h('p.hint', 'Words they reach for when it fits.'), always),

@@ -126,3 +126,13 @@ Measured on DeepSeek V4.1 Flash, same story, 4-6 turns each:
 ## Quick start guide (added 2026-12-12)
 - Shown after login once per browser session until the user ticks "Don't show this when I log in" (stored per user in settings `ui.guideHidden`). Always available from "? Quick start" in the sidebar.
 - Sidebar "New character" opens a menu: forge from an idea, import cards, blank character.
+
+## Echo guard (added 2026-12-12)
+- Echoing = a character repeating or rephrasing the user's last message instead of answering ("A dead courier?", "Patrol routes.", "By the old mill, you say.").
+- Voice setting per character: Never / Very rarely (default: at most one kept echo per ~30 of that character's replies, 50% chance once due) / Don't filter. Gap counter in `chats.scene.echoGap`.
+- Prompt: one line in the voice block (story chats: one line in the narrator prompt). After writing, `voice/echo.js` finds echoes: in speech, a run of the user's words (3 content words, or 4 with 2+ content); in narration, 7+ copied words; short questions or flat repeats built from the user's words. "Which mill?" is a real question and passes.
+- Fix: only that line is rewritten in the character's voice (dialect reapplied, trimmed to the original sentence count); a short spoken parrot that can't be rewritten is dropped. Skipped for continue. ~$0.00005 per fix.
+
+## Runaway guard (added 2026-12-12)
+- Replies are cut where the model runs past its turn: leaked special tokens (`<｜begin▁of▁sentence｜>`, `<|im_start|>`), copied prompt tags (`<user name=…>`, `<voice>`), or the user's next line. Stop sequences include the DeepSeek BOS token and `<user name=`. Applies to replies, continue, stories and describe.
+- An empty continue says the model treats the reply as finished instead of a raw error.

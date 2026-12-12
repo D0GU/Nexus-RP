@@ -1,6 +1,7 @@
 // "Describe the scene": a narrator pass that paints the current moment in detail (place, light, sound,
 // who is here and how they look) without moving the story. Saved as a scene message (role 'system',
 // meta.describe) so later replies stay consistent with it; it can be regenerated, hidden or deleted.
+import { cutRunaway } from './runaway.js';
 import { one, run, now, J } from './db.js';
 import { macros, estimate, cardBlock, castNote } from './prompt.js';
 import { codexContext, worldBrief } from './codex.js';
@@ -78,7 +79,7 @@ Rules:
   }
   if (signal?.aborted) return null;
   const cost = recordSpend({ chatId: chat.id, kind: 'describe', model, usage, genId: usage?.genId });
-  const text = macros(raw.replace(/^\s*(?:scene|narrator)\s*:\s*/i, '').trim(), names);
+  const text = macros(cutRunaway(raw, names.user).replace(/^\s*(?:scene|narrator)\s*:\s*/i, '').trim(), names);
   if (!text) throw new Error(`Empty description from ${model}${finish ? ` (finish: ${finish})` : ''}.`);
   send('text', { text });
   const meta = { describe: true, focus: opts.focus || 'scene', finish };

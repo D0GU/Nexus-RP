@@ -1,5 +1,6 @@
 // Voice profile: defaults, normalisation and per-scene slider nudges.
 // Pure functions, Node built-ins only.
+import { ECHO_POLICIES } from "./echo.js";
 
 const SLIDER_DEFAULTS = {
     formality: 50, wordiness: 50, warmth: 50, bluntness: 50,
@@ -23,6 +24,7 @@ export const DEFAULT_PROFILE = deepFreeze({
     dialect: { name: "", note: "", strength: 70, rules: [] },
     sliders: { ...SLIDER_DEFAULTS },
     notes: "",
+    echo: "rare",
 });
 
 const MAX_ITEMS = 40, MAX_PHRASE = 80, MAX_RULES = 30;
@@ -96,6 +98,7 @@ export function normalizeProfile(p) {
         },
         sliders,
         notes: str(src.notes, 1500),
+        echo: ECHO_POLICIES.includes(src.echo) ? src.echo : "rare",
     };
 }
 

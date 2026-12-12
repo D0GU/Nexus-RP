@@ -237,6 +237,7 @@ function messageEl(m, isLast) {
   if (m.meta?.dialect?.applied) metaBits.push(`dialect ×${m.meta.dialect.applied}`);
   if (m.meta?.banned?.fixed?.length) metaBits.push(`${m.meta.banned.fixed.length} banned phrase${m.meta.banned.fixed.length > 1 ? 's' : ''} fixed`);
   if (m.meta?.banned?.failed?.length) metaBits.push(`kept: “${m.meta.banned.failed.join('”, “')}”`);
+  if (m.meta?.echo?.fixed?.length) metaBits.push(`${m.meta.echo.fixed.length} echo${m.meta.echo.fixed.length > 1 ? 'es' : ''} fixed`);
   if (m.meta?.instruction) metaBits.push(`direction: “${m.meta.instruction.slice(0, 40)}${m.meta.instruction.length > 40 ? '…' : ''}”`);
   const lastMsg = S.chat.messages[S.chat.messages.length - 1];
   const cx = m.meta?.codex;
@@ -597,7 +598,7 @@ async function run(opts, extra = null) {
       stick();
     },
     text: (d) => { if (pendingBody) { paint(d.text); stick(); } },
-    replace: (d) => { if (pendingBody) paint(d.text); toast(`Fixed ${d.fixed.length} banned phrase${d.fixed.length > 1 ? 's' : ''}: rewrote only that line.`); },
+    replace: (d) => { if (pendingBody) paint(d.text); toast(d.echo ? `Rewrote ${d.fixed.length > 1 ? `${d.fixed.length} lines` : 'a line'} that echoed you.` : `Fixed ${d.fixed.length} banned phrase${d.fixed.length > 1 ? 's' : ''}: rewrote only that line.`); },
     done: (d) => {
       if (d.spend !== undefined) setSpend(d.spend);
       if (d.message) {

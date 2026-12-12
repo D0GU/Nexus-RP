@@ -1,6 +1,7 @@
 // Story chats: a narrator writes the world like a book. One passage per turn; each character's beat is a
 // paragraph starting with their name ("Amara: ..."), so every character keeps their own voice brief,
 // dialect and never-list. The user plays their persona; anyone else in the world can appear.
+import { cutRunaway, runawayStops } from './runaway.js';
 import { q, one, run, now, J, migrate, ukey } from './db.js';
 import { macros, estimate, voiceBlock, cardBlock, castNote, mergeRoles, voiceOf, fitHistory } from './prompt.js';
 import { activate } from './lore.js';
@@ -10,7 +11,7 @@ import { applyDialect } from './voice/dialect.js';
 import { meter } from './voice/meter.js';
 import { splitStory, joinStory, beatsOf } from './storyformat.js';
 import {
-  genSettings, chatRow, membersOf, personaOf, visibleHistory, modelFor, messageOut, logitBiasFor, enforceBanned,
+  genSettings, chatRow, membersOf, personaOf, visibleHistory, modelFor, messageOut, logitBiasFor, enforceBanned, enforceEcho, lastUserText,
   joinContinue, saveInspection, monthTotal, maybeSummarize, helperModel,
 } from './generate.js';
 
@@ -30,6 +31,7 @@ FORMAT (strict)
 TURN SIZE
 - This is a conversation, not a chapter: answer {{user}}'s last message the way a scene partner would. Usually one or two characters react, in one to four short paragraphs (about 40-180 words in total). A line of narration is optional.
 - Then stop and hand the moment back to {{user}}. Never write {{user}}'s words, thoughts or decisions, and never skip ahead unless asked.
+- Characters answer {{user}}; they never repeat or rephrase {{user}}'s words back, not even as a question.
 
 STORY
 - Keep the world and its people consistent; characters want things and act on them, they don't wait to be addressed. Absent characters stay absent until the story brings them in.
@@ -126,13 +128,13 @@ export function assembleStory({ chat, mode, history, persona, members, settings,
     blocks: blocks.map(({ text, ...b }) => ({ ...b, preview: text.slice(0, 400) })),
     budget: { context: contextLimit, used, historyKept: kept.length, historyDropped: history.length - kept.length, lore: lore.list.map((e) => ({ id: e.id, book: e.book, comment: e.comment || '' })) },
     keptIds: kept.map((m) => m.id), lineIds, codexIds: cx.ids, meters, never,
-    stop: [`\n${userName}:`, `\n\n${userName}:`],
+    stop: runawayStops(userName),
   };
 }
 
 // Strip a leading "Narrator:" and anything once the model starts writing the user's turn.
 function cleanPassage(text, userName) {
-  let t = String(text || '').replace(/^\s+/, '').replace(/^(?:\*\*)?narrator(?:\*\*)?\s*:\s*/i, '');
+  let t = cutRunaway(String(text || ''), userName).replace(/^\s+/, '').replace(/^(?:\*\*)?narrator(?:\*\*)?\s*:\s*/i, '');
   const esc = userName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const i = t.search(new RegExp(`(^|\\n)\\s*(?:\\*\\*)?${esc}(?:\\*\\*)?\\s*:`, 'i'));
   if (i >= 0) t = t.slice(0, i);
@@ -205,6 +207,7 @@ export async function generateStory(opts, send, signal) {
   if (signal?.aborted) return null;
   const cost = recordSpend({ chatId: chat.id, kind: `story-${mode}`, model, usage, genId: usage?.genId });
   raw = macros(cleanPassage(raw, userName), { char: 'the narrator', user: userName });
+  if (!raw.trim() && mode === 'continue') throw new Error('The narrator had nothing to add: the model treats that passage as finished. Use regenerate, or write your next line.');
   if (!raw.trim()) throw new Error(finish === 'length' ? 'The model used its whole token budget thinking. Lower reasoning or raise the reply length.' : `Empty passage from ${model}${finish ? ` (finish: ${finish})` : ''}.`);
   let text = breakBeats(mode === 'continue' ? joinContinue(target.content, raw) : raw, asm.known);
 
@@ -240,11 +243,29 @@ export async function generateStory(opts, send, signal) {
   }
   if (fixedAll.length) { text = joinStory(segs2); send('replace', { text, fixed: fixedAll }); }
 
+  // echo guard per beat: characters answer the user instead of parroting them (rarely allowed)
+  const echoFixed = []; const echoKept = []; const echoGaps = {};
+  if (mode !== 'continue') {
+    const userText = lastUserText(history);
+    const gaps = J(chatRow(chat.id).scene, {}).echoGap || {};
+    const segs3 = splitStory(text, asm.known);
+    for (const s of segs3) {
+      const c = members.find((m) => m.name === s.speaker);
+      if (!c || !userText) continue;
+      const r = await enforceEcho({ chat, speaker: c, persona, text: s.text, userText, gap: echoGaps[c.id] ?? gaps[c.id] ?? 0 });
+      if (r.fixed.length) { s.text = r.text; echoFixed.push(...r.fixed); }
+      if (r.kept) echoKept.push(c.name);
+      echoGaps[c.id] = r.kept ? 0 : (echoGaps[c.id] ?? gaps[c.id] ?? 0) + 1;
+    }
+    if (echoFixed.length) { text = joinStory(segs3); send('replace', { text, fixed: echoFixed, echo: true }); }
+  }
+
   const speakers = [...new Set(splitStory(text, asm.known).map((s) => s.speaker).filter(Boolean))];
   const meta = { story: true, finish, speakers, joined: joined.length ? joined : null,
     usage: usage ? { prompt: usage.prompt_tokens, completion: usage.completion_tokens, reasoning: usage.completion_tokens_details?.reasoning_tokens || 0 } : null,
     dialect: d.applied ? { applied: d.applied } : null, banned: fixedAll.length || failedAll.length ? { fixed: fixedAll, failed: failedAll } : null,
-    logitBias: lb.used.length ? lb.used : null, lines: asm.lineIds, instruction: instruction || null };
+    logitBias: lb.used.length ? lb.used : null, lines: asm.lineIds, instruction: instruction || null,
+    echo: echoFixed.length || echoKept.length ? { fixed: echoFixed, kept: echoKept.length > 0 } : null };
   let msgId;
   if (mode === 'swipe' || mode === 'continue') {
     const swipes = J(target.swipes, []);
@@ -259,6 +280,11 @@ export async function generateStory(opts, send, signal) {
     const r = run('INSERT INTO messages(chat_id, role, character_id, name, content, model, cost, meta, created, updated) VALUES(?,?,?,?,?,?,?,?,?,?)',
       chat.id, 'char', null, 'Narrator', text, model, cost, JSON.stringify(meta), now(), now());
     msgId = Number(r.lastInsertRowid);
+  }
+  if (Object.keys(echoGaps).length) {
+    const scene = J(chatRow(chat.id).scene, {});
+    scene.echoGap = { ...(scene.echoGap || {}), ...echoGaps };
+    run('UPDATE chats SET scene = ? WHERE id = ?', JSON.stringify(scene), chat.id);
   }
   if (asm.lineIds.length) {
     for (const id of asm.lineIds) run('UPDATE lines SET uses = uses + 1, last_used = ? WHERE id = ?', now(), id);

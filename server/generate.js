@@ -1,5 +1,7 @@
 // Chat generation: speaker choice, streaming a reply, post-passes (dialect, banned-phrase line fix),
 // swipes, continue, impersonate, and background summaries.
+import { findEchoes, echoAllowed } from './voice/echo.js';
+import { cutRunaway } from './runaway.js';
 import { q, one, run, now, J, getSetting, ukey } from './db.js';
 import { DEFAULT_MODEL, CACHE_DIR } from './config.js';
 import { assemble, voiceOf, estimate, macros } from './prompt.js';
@@ -122,6 +124,51 @@ export async function enforceBanned({ chat, speaker, persona, text, never }) {
   return { text, fixed, failed };
 }
 
+// Echo guard: rewrite lines that repeat or rephrase the user's last message, except on the rare
+// reply the character's echo policy allows (see voice/echo.js).
+export const lastUserText = (history) => [...history].reverse().find((m) => m.role === 'user')?.content || '';
+export async function enforceEcho({ chat, speaker, persona, text, userText, gap = 0 }) {
+  const policy = voiceOf(speaker).echo;
+  const hits = findEchoes(text, userText);
+  if (!hits.length) return { text, fixed: [], kept: false, found: 0 };
+  if (echoAllowed(policy, gap, Math.random())) return { text, fixed: [], kept: true, found: hits.length };
+  const user = persona?.name || 'the user';
+  const fixed = [];
+  for (const h of hits.slice(0, 2).reverse()) { // last first, so earlier offsets stay valid
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        let { line } = await revoiceLine({ chat, speaker, persona, reply: text, target: h.text, kind: 'echo-fix',
+          instruction: `This line repeats or rephrases what ${user} just said ("${userText.replace(/\s+/g, ' ').slice(0, 240)}"). Rewrite it so ${speaker.name} answers or reacts instead, without reusing ${user}'s wording. Keep it short: the rest of the reply stays as it is, so don't repeat what comes after it.${h.speech ? ' It sits inside quote marks already: return only the spoken words, no quote marks, no actions.' : ''}` });
+        let ln = String(line || '').trim();
+        if (h.speech) ln = ln.replace(/^["“]+|["”]+$/g, '').trim();
+        // models like to run on into the next sentence, which then appears twice: keep as many sentences as the original had
+        const nSent = Math.max(1, (h.text.match(/[.!?…]+(?=\s|$)/g) || []).length);
+        const sents = ln.match(/[^.!?…]+(?:[.!?…]+|$)/g) || [ln];
+        if (sents.length > nSent) ln = sents.slice(0, nSent).join('').trim();
+        if (ln && !(h.speech && /["“”*]/.test(ln)) && !findEchoes(h.speech ? `"${ln}"` : ln, userText).length) {
+          const dia = voiceOf(speaker).dialect;
+          if (h.speech && dia?.rules?.length) ln = applyDialect(`"${ln}"`, dia, { seed: `${chat.id}:echo:${h.start}` }).text.replace(/^"|"$/g, '');
+          line = ln;
+          text = text.slice(0, h.start) + line + text.slice(h.end);
+          fixed.push({ from: h.text, to: line });
+          break;
+        }
+      } catch (e) { console.error('echo fix', e.message); break; }
+    }
+    // couldn't rewrite it: a short spoken parrot ("By the old mill, you say.") is simply dropped
+    if (!fixed.some((f) => f.from === h.text) && h.speech && h.text.split(/\s+/).length <= 7) {
+      const after = text.slice(h.end).replace(/^\s+/, '');
+      if (/^["”]/.test(after) && /["“]\s*$/.test(text.slice(0, h.start))) {
+        // the parrot was the whole quote: drop the quote marks too
+        const a = text.slice(0, h.start).replace(/["“]\s*$/, '').trimEnd();
+        text = a + (a ? ' ' : '') + after.replace(/^["”]\s*/, '');
+      } else text = text.slice(0, h.start) + after;
+      fixed.push({ from: h.text, to: '' });
+    }
+  }
+  return { text, fixed, kept: false, found: hits.length };
+}
+
 // ---------------------------------------------------------------- the main entry
 /**
  * opts: { chatId, mode: 'reply'|'swipe'|'continue'|'impersonate', speakerId?, messageId? }
@@ -174,7 +221,7 @@ export async function generate(opts, send, signal) {
   let usage = null; let finish = null;
   const seed = `${chat.id}:${history.length}:${mode}`;
   const shown = () => {
-    const base = mode === 'continue' ? joinContinue(target.content, raw) : raw;
+    const base = mode === 'continue' ? joinContinue(target.content, cutRunaway(raw, persona?.name)) : cutRunaway(raw, persona?.name);
     return voice.dialect?.rules?.length ? applyDialect(base, voice.dialect, { seed }).text : base;
   };
   let lastSent = 0;
@@ -186,6 +233,7 @@ export async function generate(opts, send, signal) {
   const cost = recordSpend({ chatId: chat.id, kind: userSpeaker ? 'impersonate' : mode, model, usage, genId: usage?.genId });
   raw = userSpeaker ? cleanReply(raw, persona?.name, null) : cleanReply(raw, speaker.name, persona?.name);
   raw = macros(raw, { char: speaker.name, user: persona?.name || 'User' }); // models sometimes echo {{user}} from old text
+  if (!raw.trim() && mode === 'continue') throw new Error(`${speaker.name} had nothing to add: the model treats that reply as finished. Use regenerate, or write your next line.`);
   if (!raw.trim()) throw new Error(finish === 'length' ? 'The model used its whole token budget thinking. Lower reasoning or raise the reply length.' : `Empty reply from ${model}${finish ? ` (finish: ${finish})` : ''}.`);
   let text = mode === 'continue' ? joinContinue(target.content, raw) : raw;
   let dialectInfo = null;
@@ -198,9 +246,16 @@ export async function generate(opts, send, signal) {
   const bannedRes = await enforceBanned({ chat, speaker, persona, text, never: voiceOf(speaker).never });
   if (bannedRes.fixed.length) { text = bannedRes.text; send('replace', { text, fixed: bannedRes.fixed }); }
 
+  // echo pass: the character answers the user instead of parroting them (rarely allowed)
+  const sceneNow = J(one('SELECT scene FROM chats WHERE id = ?', chat.id)?.scene, {});
+  const echoGap = sceneNow.echoGap?.[speaker.id] || 0;
+  const echoRes = mode === 'continue' ? { text, fixed: [], kept: false, found: 0 } : await enforceEcho({ chat, speaker, persona, text, userText: lastUserText(history), gap: echoGap });
+  if (echoRes.fixed.length) { text = echoRes.text; send('replace', { text, fixed: echoRes.fixed, echo: true }); }
+
   const meta = { finish, usage: usage ? { prompt: usage.prompt_tokens, completion: usage.completion_tokens, reasoning: usage.completion_tokens_details?.reasoning_tokens || 0 } : null,
     dialect: dialectInfo, banned: bannedRes.fixed.length || bannedRes.failed.length ? { fixed: bannedRes.fixed, failed: bannedRes.failed } : null,
-    logitBias: lb.used.length ? lb.used : null, lines: asm.lineIds, instruction: instruction || null };
+    logitBias: lb.used.length ? lb.used : null, lines: asm.lineIds, instruction: instruction || null,
+    echo: echoRes.found ? { fixed: echoRes.fixed, kept: echoRes.kept } : null };
   let msgId;
   if (mode === 'swipe' || mode === 'continue') {
     const swipes = J(target.swipes, []);
@@ -218,11 +273,14 @@ export async function generate(opts, send, signal) {
     msgId = Number(r.lastInsertRowid);
   }
   // example-line rotation memory
-  if (asm.lineIds.length) {
-    for (const id of asm.lineIds) run('UPDATE lines SET uses = uses + 1, last_used = ? WHERE id = ?', now(), id);
-    const scene = J(chat.scene, {});
-    scene.recentLines = scene.recentLines || {};
-    scene.recentLines[speaker.id] = [...asm.lineIds, ...(scene.recentLines[speaker.id] || [])].slice(0, 12);
+  {
+    const scene = J(one('SELECT scene FROM chats WHERE id = ?', chat.id)?.scene, {});
+    if (asm.lineIds.length) {
+      for (const id of asm.lineIds) run('UPDATE lines SET uses = uses + 1, last_used = ? WHERE id = ?', now(), id);
+      scene.recentLines = scene.recentLines || {};
+      scene.recentLines[speaker.id] = [...asm.lineIds, ...(scene.recentLines[speaker.id] || [])].slice(0, 12);
+    }
+    if (mode !== 'continue') { scene.echoGap = scene.echoGap || {}; scene.echoGap[speaker.id] = echoRes.kept ? 0 : echoGap + 1; }
     run('UPDATE chats SET scene = ? WHERE id = ?', JSON.stringify(scene), chat.id);
   }
   run('UPDATE chats SET updated = ? WHERE id = ?', now(), chat.id);
@@ -240,7 +298,7 @@ export function joinContinue(a, b) {
 
 // Strip a leading "Name:" the model may add, and anything after it starts writing the user's turn.
 export function cleanReply(text, name, userName) {
-  let t = String(text || '').replace(/^\s+/, '');
+  let t = cutRunaway(String(text || ''), userName).replace(/^\s+/, '');
   const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   if (name) t = t.replace(new RegExp(`^${esc(name)}\\s*:\\s*`, 'i'), '');
   if (userName) { const i = t.search(new RegExp(`\\n\\s*${esc(userName)}\\s*:`, 'i')); if (i > 0) t = t.slice(0, i); }
