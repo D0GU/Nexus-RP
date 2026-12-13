@@ -1,4 +1,5 @@
 // Home: recent chats, the character gallery, and the ways to make a character (import, forge, blank).
+import { tonePicker } from './tone.js';
 import { api, post } from '../api.js';
 import { h, clear, icon, toast, modal, timeAgo } from '../dom.js';
 import { S, avatarUrl } from '../state.js';
@@ -127,6 +128,8 @@ export function newChatDialog(preselect = [], { kind = 'character', worldId = nu
   const world = worldSelect('auto', { includeAuto: true });
   const premise = h('textarea.field', { rows: 3, placeholder: 'Optional: where and how it opens. e.g. Dusk at the harbour forge; a courier has been found dead by the old mill.' });
   const worldHint = h('p.hint');
+  let tone = null; let toneTouched = false;
+  const toneFor = (wid) => S.worlds.find((w) => w.id === wid)?.tone || null;
   const list = h('div.pick-list');
   const btn = h('button.btn.primary', { type: 'submit' }, 'Start chat');
   const draw = () => {
@@ -150,10 +153,11 @@ export function newChatDialog(preselect = [], { kind = 'character', worldId = nu
       btn.textContent = chosen.size > 1 ? `Start group chat (${chosen.size})` : 'Start chat';
       box.append(h('h3', 'New chat'), tabs, h('p.muted.small', 'Talk with one character (or a few, each answering in turn as their own message).'), list,
         h('div.two', h('label.lbl', 'You play as', persona), h('label.lbl', 'Narration', narration)),
-        h('label.lbl', 'World', world), worldHint);
+        h('label.lbl', 'World', world), worldHint,
+        h('div.lbl', h('span', 'Tone'), tonePicker(tone, (v) => { tone = v; toneTouched = true; }, { compact: true })));
     } else {
       const wsel = h('select.field', S.worlds.map((w) => h('option', { value: w.id, selected: w.id === storyWorld }, w.theme ? `${w.name} · ${w.theme}` : w.name)));
-      wsel.addEventListener('change', () => { storyWorld = Number(wsel.value); resetCast(); draw(); });
+      wsel.addEventListener('change', () => { storyWorld = Number(wsel.value); resetCast(); if (!toneTouched) tone = toneFor(storyWorld); draw(); });
       if (!S.worlds.length) box.append(h('p.muted', 'No worlds yet.'));
       const w = S.worlds.find((x) => x.id === storyWorld);
       const inWorld = S.characters.filter((c) => c.world_id === storyWorld);
@@ -168,6 +172,7 @@ export function newChatDialog(preselect = [], { kind = 'character', worldId = nu
         h('label.lbl', 'World', wsel), h('p.hint', w?.description ? w.description.slice(0, 220) + (w.description.length > 220 ? '…' : '') : w?.theme ? w.theme : 'This world has no setting description yet. Add one on the Worlds page so the narrator knows the tone.'),
         h('div.cast-head', h('span', `Cast · ${storyCast.size} of ${inWorld.length}`), inWorld.length ? h('button.link', { type: 'button', on: { click: () => { if (storyCast.size === inWorld.length) storyCast.clear(); else inWorld.forEach((c) => storyCast.add(c.id)); draw(); } } }, storyCast.size === inWorld.length ? 'None' : 'All') : null), list,
         h('label.lbl', 'You play as', persona),
+        h('div.lbl', h('span', 'Tone', w?.tone ? h('span.muted.small', ' (this world’s default)') : null), tonePicker(toneTouched ? tone : (tone = toneFor(storyWorld)), (v) => { tone = v; toneTouched = true; }, { compact: true })),
         h('div.lbl', h('div.lbl-row', h('span', 'Opening'), assistButton({ kind: 'story_opening', small: true, label: 'Suggest', fields: { premise }, context: () => ({ worldId: storyWorld, cast: [...storyCast] }) })), premise));
     }
     box.append(h('div.row.end', h('button.btn.ghost', { type: 'button', on: { click: () => m.close() } }, 'Cancel'), btn));
@@ -177,10 +182,10 @@ export function newChatDialog(preselect = [], { kind = 'character', worldId = nu
     let r;
     if (mode === 'story') {
       if (!storyWorld) { toast('Create a world first (Worlds page).'); return; }
-      r = await post('/api/chats', { kind: 'story', world_id: storyWorld, character_ids: [...storyCast], persona_id: Number(persona.value) || null, premise: premise.value });
+      r = await post('/api/chats', { kind: 'story', world_id: storyWorld, character_ids: [...storyCast], persona_id: Number(persona.value) || null, premise: premise.value, tone });
     } else {
       if (!chosen.size) { toast('Pick at least one character.'); return; }
-      r = await post('/api/chats', { character_ids: [...chosen], persona_id: Number(persona.value) || null, narration: narration.value, world_id: world.value === 'auto' ? null : Number(world.value) });
+      r = await post('/api/chats', { character_ids: [...chosen], persona_id: Number(persona.value) || null, narration: narration.value, world_id: world.value === 'auto' ? null : Number(world.value), tone: toneTouched ? tone : undefined });
     }
     m.close(); await refresh(); navigate(`#/c/${r.id}`);
   });

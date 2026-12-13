@@ -20,3 +20,9 @@ test('runaway: stop list fits four slots, user line first', () => {
   const s = runawayStops('Dogu', ['Bruen', 'Amara']);
   assert.equal(s.length, 4); assert.equal(s[0], '\nDogu:'); assert.ok(s.includes('<｜begin▁of▁sentence｜>'));
 });
+
+test('story: "Narration:" / "Narrator:" labels are stripped from every paragraph', async () => {
+  const { cleanPassage } = await import('../story.js');
+  assert.equal(cleanPassage('Narration: Rain on the mill.\n\nAmara Shadowscale: "Well."\n\n**Narrator:** A boot scrapes.', 'Dogu'),
+    'Rain on the mill.\n\nAmara Shadowscale: "Well."\n\nA boot scrapes.');
+});

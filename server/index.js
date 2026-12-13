@@ -1,4 +1,5 @@
 // Nexus server: JSON API + SSE generation + static frontend. Node built-ins only.
+import { normalizeTone, afterReplyTone, toneLabel, TONES } from './tone.js';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -128,6 +129,7 @@ function bootstrap() {
     worlds: worldList(),
     spend: { month: monthTotal(), cap: me?.monthly_cap != null ? me.monthly_cap : g.softCap, hard: me?.monthly_cap != null },
     narrations: Object.keys(NARRATION),
+    tones: Object.entries(TONES).map(([id, t]) => ({ id, label: t.label, rules: t.rules })),
   };
 }
 
@@ -647,7 +649,15 @@ route('POST', '/api/chats', async (req) => {
       title, persona, story ? 'prose' : (NARRATION[b.narration] ? b.narration : 'asterisk'), worldId, story ? 'story' : 'character', now(), now());
     const cid = Number(r.lastInsertRowid);
     chars.forEach((c, k) => run('INSERT INTO chat_members(chat_id, character_id, sort) VALUES(?,?,?)', cid, c.id, k));
-    if (story && str(b.premise, 3000).trim()) run('UPDATE chats SET scene = ? WHERE id = ?', JSON.stringify({ note: str(b.premise, 3000).trim() }), cid);
+    {
+      // a new chat takes the tone it was given, else its world's
+      const sc = {};
+      if (story && str(b.premise, 3000).trim()) sc.note = str(b.premise, 3000).trim();
+      const wt = worldId ? one('SELECT tone FROM worlds WHERE id = ?', worldId)?.tone : '';
+      const tone = normalizeTone(b.tone) || normalizeTone(J(wt, null));
+      if (tone) sc.tone = tone;
+      if (Object.keys(sc).length) run('UPDATE chats SET scene = ? WHERE id = ?', JSON.stringify(sc), cid);
+    }
     if (!story) addGreeting(cid, chars[0], (persona && one('SELECT name FROM personas WHERE id = ?', persona)?.name) || 'User');
     return cid;
   });
@@ -658,7 +668,12 @@ route('PATCH', '/api/chats/:id', async (req, res, p) => {
   const b = await readBody(req, 512 * 1024);
   const cur = chatRow(int(p.id)) || notFound();
   const scene = 'scene' in b ? { ...J(cur.scene, {}), ...(typeof b.scene === 'object' ? b.scene : {}) } : J(cur.scene, {});
-  if ('scene' in b) { scene.mood = str(scene.mood, 300); scene.note = str(scene.note, 3000); }
+  if ('scene' in b) {
+    scene.mood = str(scene.mood, 300); scene.note = str(scene.note, 3000);
+    const t = normalizeTone(scene.tone);
+    if (JSON.stringify(t) !== JSON.stringify(normalizeTone(J(cur.scene, {}).tone))) { scene.toneDrift = ''; scene.toneSince = 0; scene.toneLast = null; } // a new tone starts clean
+    scene.tone = t;
+  }
   run('UPDATE chats SET title = ?, model = ?, narration = ?, scene = ?, memory = ?, summary = ?, persona_id = ?, updated = ? WHERE id = ?',
     str(b.title ?? cur.title, 160).trim() || cur.title, str(b.model ?? cur.model, 120).trim(), NARRATION[b.narration] ? b.narration : cur.narration,
     JSON.stringify(scene), str(b.memory ?? cur.memory, 20000), str(b.summary ?? cur.summary, 20000),
@@ -814,20 +829,21 @@ function worldList() {
   codex.defaultWorld();
   return q(`SELECT w.*, (SELECT COUNT(*) FROM chats c WHERE c.world_id = w.id) AS chats,
     (SELECT COUNT(*) FROM characters c WHERE c.world_id = w.id) AS characters,
-    (SELECT COUNT(*) FROM codex x WHERE x.world_id = w.id AND x.chat_id IS NULL) AS entries FROM worlds w ORDER BY w.name COLLATE NOCASE`);
+    (SELECT COUNT(*) FROM codex x WHERE x.world_id = w.id AND x.chat_id IS NULL) AS entries FROM worlds w ORDER BY w.name COLLATE NOCASE`).map((w) => ({ ...w, tone: normalizeTone(J(w.tone, null)) }));
 }
 route('GET', '/api/worlds', () => worldList());
 route('POST', '/api/worlds', async (req) => {
   const b = await readBody(req);
   const name = str(b.name, 120).trim() || bad('Name the world.');
-  const r = run('INSERT INTO worlds(name, theme, description, created, updated) VALUES(?,?,?,?,?)', name, str(b.theme, 160).trim(), str(b.description, 6000), now(), now());
-  return one('SELECT * FROM worlds WHERE id = ?', Number(r.lastInsertRowid));
+  const r = run('INSERT INTO worlds(name, theme, description, tone, created, updated) VALUES(?,?,?,?,?,?)', name, str(b.theme, 160).trim(), str(b.description, 6000), normalizeTone(b.tone) ? JSON.stringify(normalizeTone(b.tone)) : '', now(), now());
+  return worldList().find((x) => x.id === Number(r.lastInsertRowid));
 });
 route('PATCH', '/api/worlds/:id', async (req, res, p) => {
   const b = await readBody(req);
   const w = one('SELECT * FROM worlds WHERE id = ?', int(p.id)) || notFound();
   run('UPDATE worlds SET name = ?, theme = ?, description = ?, updated = ? WHERE id = ?', str(b.name ?? w.name, 120).trim() || w.name, str(b.theme ?? w.theme, 160).trim(), str(b.description ?? w.description, 6000), now(), w.id);
-  return one('SELECT * FROM worlds WHERE id = ?', w.id);
+  if ('tone' in b) run('UPDATE worlds SET tone = ? WHERE id = ?', JSON.stringify(normalizeTone(b.tone)) === 'null' ? '' : JSON.stringify(normalizeTone(b.tone)), w.id);
+  return worldList().find((x) => x.id === w.id);
 });
 route('DELETE', '/api/worlds/:id', (req, res, p) => {
   const w = one('SELECT * FROM worlds WHERE id = ?', int(p.id)) || notFound();
@@ -942,6 +958,17 @@ route('POST', '/api/generate', async (req, res) => {
     if ((b.mode === 'swipe' || b.mode === 'describe') && b.messageId) codex.undoForMessage(int(b.messageId)); // the old version's codex finds go with it
     const gen = b.mode === 'describe' ? describeScene : isStory(chatRow(chatId)) && b.mode !== 'impersonate' ? generateStory : generate;
     const msgId = await gen({ chatId, focus: str(b.focus, 300), mode: b.mode, speakerId: b.speakerId, messageId: b.messageId, instruction: str(b.instruction, 600), model: str(b.model, 160) }, ev, ctrl.signal);
+    if (msgId && b.mode !== 'impersonate' && b.mode !== 'describe' && b.mode !== 'continue') {
+      // tone: strict waits for the check (and may ask the client for one retry); firm checks in the background
+      const tone = normalizeTone(J(chatRow(chatId).scene, {}).tone);
+      if (tone) {
+        const tj = afterReplyTone({ chatId, messageId: msgId, model: helperModelFor(chatRow(chatId)) }).catch((e) => { console.error('tone', e.message); return null; });
+        if (tone.strength === 'strict') {
+          const r = await tj;
+          if (r) ev('tone', { messageId: msgId, score: r.score, drift: r.drift, retry: r.score <= 2 && !b.toneRetry, label: toneLabel(tone) });
+        }
+      }
+    }
     if (msgId && b.mode !== 'impersonate') {
       const job = codexAfterReply(chatId, msgId).catch((e) => { console.error('codex', e.message); return { error: e.message }; });
       codexJobs.set(bk, job);

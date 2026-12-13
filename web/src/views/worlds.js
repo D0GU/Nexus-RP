@@ -1,5 +1,6 @@
 // Worlds: themed settings that group characters and chats. A world's theme + description go into every
 // reply of its chats; its world-wide codex entries are shared by all of them.
+import { tonePicker } from './tone.js';
 import { get, post, patch, del, api } from '../api.js';
 import { h, clear, icon, toast, modal, ask, confirmBox, timeAgo } from '../dom.js';
 import { S } from '../state.js';
@@ -48,17 +49,19 @@ export function worldDialog(w = null, after = null) {
   const ideas = h('datalist#theme-ideas', THEME_IDEAS.map((t) => h('option', { value: t })));
   const desc = h('textarea.field', { rows: 7, placeholder: 'The setting in a paragraph or two: era and technology, magic (or none), the tone, who holds power, how people talk. Sent with every reply in this world.' });
   desc.value = w?.description || '';
+  let tone = w?.tone || null;
   const form = h('form.ask', { on: { submit: async (e) => {
     e.preventDefault();
     if (!name.value.trim()) return;
     try {
-      const body = { name: name.value, theme: theme.value, description: desc.value };
+      const body = { name: name.value, theme: theme.value, description: desc.value, tone };
       const r = w ? await patch(`/api/worlds/${w.id}`, body) : await post('/api/worlds', body);
       m.close(); await refresh();
       if (after) after(r); else navigate(`#/w/${r.id}`);
     } catch (x) { toast(x.message, 'error'); }
   } } }, h('div.dialog-head', h('h3', w ? `Edit ${w.name}` : 'New world'), assistButton({ kind: 'world', fields: { name, theme, description: desc } })),
   h('label.lbl', 'Name', name), h('label.lbl', 'Theme', theme, ideas), h('label.lbl', 'Setting', desc),
+  h('div.lbl', h('span', 'Default tone for new chats and stories here'), tonePicker(tone, (v) => { tone = v; }, { compact: true })),
   h('div.row.end', h('button.btn.ghost', { type: 'button', on: { click: () => m.close() } }, 'Cancel'), h('button.btn.primary', { type: 'submit' }, w ? 'Save' : 'Create')));
   const m = modal(form);
   m.box.classList.add('dialog-wide');

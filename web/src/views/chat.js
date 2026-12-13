@@ -237,6 +237,7 @@ function messageEl(m, isLast) {
   if (m.meta?.dialect?.applied) metaBits.push(`dialect ×${m.meta.dialect.applied}`);
   if (m.meta?.banned?.fixed?.length) metaBits.push(`${m.meta.banned.fixed.length} banned phrase${m.meta.banned.fixed.length > 1 ? 's' : ''} fixed`);
   if (m.meta?.banned?.failed?.length) metaBits.push(`kept: “${m.meta.banned.failed.join('”, “')}”`);
+  if (m.meta?.tone && m.meta.tone.score <= 3) metaBits.push(`tone ${m.meta.tone.score}/5${m.meta.tone.drift ? `: ${m.meta.tone.drift}` : ''}`);
   if (m.meta?.echo?.fixed?.length) metaBits.push(`${m.meta.echo.fixed.length} echo${m.meta.echo.fixed.length > 1 ? 'es' : ''} fixed`);
   if (m.meta?.instruction) metaBits.push(`direction: “${m.meta.instruction.slice(0, 40)}${m.meta.instruction.length > 40 ? '…' : ''}”`);
   const lastMsg = S.chat.messages[S.chat.messages.length - 1];
@@ -613,8 +614,15 @@ async function run(opts, extra = null) {
       }
     },
     error: (d) => { toast(d.error, 'error'); pending?.remove(); if (target) drawMessages(); },
+    tone: (d) => {
+      const m = S.chat.messages.find((x) => x.id === d.messageId);
+      if (m) { m.meta = { ...(m.meta || {}), tone: { score: d.score, drift: d.drift } }; drawMessages(); }
+      if (d.retry) toneRetry = d;
+      else if (d.score <= 2) toast(`Still off tone (${d.score}/5): ${d.drift}`, 'warn');
+    },
     ...(extra || {}),
   };
+  let toneRetry = null;
   try {
     await stream('/api/generate', { chatId: S.chat.id, ...opts }, handlers, ctrl.signal);
   } catch (e) {
@@ -623,5 +631,10 @@ async function run(opts, extra = null) {
   } finally {
     ctrl = null; setBusy(false); setStatus('');
     refresh().catch(() => {});
+  }
+  // strict tone: a reply that came out clearly off tone gets one new version with a direction to fix it
+  if (toneRetry) {
+    toast(`Off tone (${toneRetry.score}/5: ${toneRetry.drift}). Writing a new version…`);
+    await run({ mode: 'swipe', messageId: toneRetry.messageId, toneRetry: true, instruction: `Keep the tone ${toneRetry.label}. Fix this: ${toneRetry.drift}.` });
   }
 }

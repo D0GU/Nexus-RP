@@ -982,3 +982,17 @@ a.sb-group:hover { color: var(--ink); }
 .guide-foot { display: flex; align-items: center; gap: 12px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
 .help-q { width: 15px; height: 15px; border-radius: 50%; border: 1.5px solid currentColor; display: inline-grid; place-items: center; font: 700 10px/1 var(--ui); flex: none; }
 @media (max-width: 600px) { .modal.guide-modal { padding: 16px; } .guide-grid { grid-template-columns: 1fr; } }
+
+/* tone picker */
+.tone-picker { display: flex; flex-direction: column; gap: 8px; }
+.tone-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.tone-chip { border: 1px solid var(--line); background: transparent; color: var(--muted); border-radius: 999px; padding: 4px 11px; font: 12.5px var(--ui); cursor: pointer; }
+.tone-chip:hover { color: var(--ink); border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); }
+.tone-chip.on { background: color-mix(in srgb, var(--accent) 16%, transparent); border-color: var(--accent); color: var(--ink); }
+.tone-row { display: flex; align-items: center; gap: 10px; }
+.tone-hint { margin: 0; }
+.tone-picker.compact .tone-chip { padding: 3px 9px; font-size: 12px; }
+.tone-last { margin: 6px 0 0; font: 12px var(--ui); color: var(--muted); }
+.tone-last.meh { color: color-mix(in srgb, var(--accent) 70%, var(--muted)); }
+.tone-last.bad { color: #c0573f; }
+hr.soft { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }

@@ -1,4 +1,5 @@
 // Right panel in a chat: scene mood + per-character slider nudges, summary & memory, voice meter.
+import { tonePicker } from './tone.js';
 import { get, post, patch } from '../api.js';
 import { h, $, clear, icon, toast } from '../dom.js';
 import { S, emit } from '../state.js';
@@ -37,6 +38,7 @@ function saveScene(scene) {
   }, 500);
 }
 
+const isStoryChat = () => S.chat?.kind === 'story';
 function renderScene(body) {
   const scene = { mood: '', note: '', nudges: {}, ...(S.chat.scene || {}) };
   const mood = h('input.field', { placeholder: 'e.g. tense, rain on the windows, everyone tired', value: scene.mood || '' });
@@ -44,6 +46,16 @@ function renderScene(body) {
   note.value = scene.note || '';
   mood.addEventListener('input', () => { scene.mood = mood.value; saveScene({ mood: scene.mood, note: scene.note, nudges: scene.nudges }); });
   note.addEventListener('input', () => { scene.note = note.value; saveScene({ mood: scene.mood, note: scene.note, nudges: scene.nudges }); });
+  // tone of the whole chat / story
+  let toneTimer = null;
+  const last = scene.toneLast;
+  body.append(h('div.lbl-row', h('span.muted.small', isStoryChat() ? 'Tone of this story' : 'Tone of this chat')),
+    tonePicker(scene.tone, (v) => {
+      clearTimeout(toneTimer);
+      toneTimer = setTimeout(async () => { try { const r = await patch(`/api/chats/${S.chat.id}`, { scene: { tone: v } }); S.chat.scene = r.scene; } catch (e) { toast(e.message, 'error'); } }, 400);
+    }, { compact: true }),
+    last && scene.tone ? h('p.tone-last' + (last.score <= 2 ? '.bad' : last.score === 3 ? '.meh' : ''), `Last check: ${last.score}/5 on tone${last.drift ? ` · ${last.drift}` : ''}`) : null,
+    h('hr.soft'));
   body.append(h('div.lbl-row', h('span.muted.small', 'Set the scene'), assistButton({ kind: 'scene', small: true, label: 'Suggest', fields: { mood, note }, context: () => ({ chatId: S.chat.id }) })),
     h('label.lbl', 'Mood', mood), h('label.lbl', 'Scene note', note),
     h('p.hint', 'The mood also steers which example lines are picked for each character.'));

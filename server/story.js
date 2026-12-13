@@ -1,6 +1,7 @@
 // Story chats: a narrator writes the world like a book. One passage per turn; each character's beat is a
 // paragraph starting with their name ("Amara: ..."), so every character keeps their own voice brief,
 // dialect and never-list. The user plays their persona; anyone else in the world can appear.
+import { toneBlock, toneReminder } from './tone.js';
 import { cutRunaway, runawayStops } from './runaway.js';
 import { q, one, run, now, J, migrate, ukey } from './db.js';
 import { macros, estimate, voiceBlock, cardBlock, castNote, mergeRoles, voiceOf, fitHistory } from './prompt.js';
@@ -56,6 +57,7 @@ export function assembleStory({ chat, mode, history, persona, members, settings,
   const add = (id, label, place, text) => { const t = String(text || '').trim(); if (t) blocks.push({ id, label, place, tokens: estimate(t), text: t }); };
 
   add('main', 'Narrator prompt', 'top', macros(STORY_PROMPT, names));
+  add('tone', 'Tone', 'top', toneBlock(scene.tone, '', 'story')); // rules up top: stable, so the cached prefix survives
   add('world', 'World setting', 'top', worldBrief(chat));
   if (persona?.description) add('persona', 'Your persona', 'top', `<user name="${userName}">\n${macros(persona.description, names)}\n</user>`);
   const lore = activate({ chatId: chat.id, characterIds: members.map((m) => m.id), texts, seed: `${chat.id}:${history.length}`, budgetTokens: Math.floor(contextLimit * 0.2), estimate });
@@ -92,6 +94,9 @@ export function assembleStory({ chat, mode, history, persona, members, settings,
   add('voice', 'Voice briefs (each cast member)', 'end', voiceTexts.join('\n\n'));
   const sceneBits = [scene.mood ? `Mood: ${scene.mood}` : '', scene.note ? macros(scene.note, names) : ''].filter(Boolean);
   if (sceneBits.length) add('scene', 'Scene note', 'end', `Scene note: ${sceneBits.join('. ')}`);
+  // tone: the rules up top (stable, cache-friendly), the reminder and any drift note at the end
+  const tEnd = [toneReminder(scene.tone), scene.toneDrift ? `The last passage drifted off tone (${scene.toneDrift}); steer back now.` : ''].filter(Boolean).join(' ');
+  if (tEnd) add('tone_now', 'Tone reminder', 'end', tEnd);
   if (instruction) add('direction', 'One-off direction', 'end', `Direction for this passage only (from the person playing ${userName}): ${instruction}`);
 
   const top = blocks.filter((b) => b.place === 'top');
@@ -133,8 +138,9 @@ export function assembleStory({ chat, mode, history, persona, members, settings,
 }
 
 // Strip a leading "Narrator:" and anything once the model starts writing the user's turn.
-function cleanPassage(text, userName) {
-  let t = cutRunaway(String(text || ''), userName).replace(/^\s+/, '').replace(/^(?:\*\*)?narrator(?:\*\*)?\s*:\s*/i, '');
+export function cleanPassage(text, userName) {
+  // "Narration:" / "Narrator:" labels are not speakers: plain narration paragraphs have no label
+  let t = cutRunaway(String(text || ''), userName).replace(/^\s+/, '').replace(/(^|\n)[ \t]*(?:\*\*)?(?:narrat(?:or|ion)|scene)(?:\*\*)?[ \t]*:(?:\*\*)?[ \t]*/gi, '$1');
   const esc = userName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const i = t.search(new RegExp(`(^|\\n)\\s*(?:\\*\\*)?${esc}(?:\\*\\*)?\\s*:`, 'i'));
   if (i >= 0) t = t.slice(0, i);
@@ -327,7 +333,7 @@ export function storyMeters(chatId) {
 
 // ---------------------------------------------------------------- characters the narrator creates
 // "The Widow" or "Old Tam" are names; "The guard" or "A voice" are roles (lower-case after the article)
-const ROLE_SET = new Set(['guard', 'guards', 'crowd', 'voice', 'voices', 'someone', 'man', 'woman', 'child', 'boy', 'girl', 'stranger', 'merchant', 'innkeeper', 'soldier', 'servant', 'all', 'everyone', 'both', 'other', 'others', 'narrator', 'vendor']);
+const ROLE_SET = new Set(['guard', 'guards', 'crowd', 'voice', 'voices', 'someone', 'man', 'woman', 'child', 'boy', 'girl', 'stranger', 'merchant', 'innkeeper', 'soldier', 'servant', 'all', 'everyone', 'both', 'other', 'others', 'narrator', 'narration', 'scene', 'vendor']);
 export const looksLikeName = (n) => !/^(?:[Tt]he|[Aa]n?|[Ss]ome|[Aa]nother)\s+[a-z]/.test(n) && !ROLE_SET.has(n.toLowerCase()) && /^[A-Z\u00C0-\u024F]/.test(n) && n.length >= 2 && n.length <= 40;
 
 export const newcomerJobs = new Map();

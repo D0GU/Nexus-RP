@@ -1,6 +1,7 @@
 // Prompt assembly. The order of the stack IS the order sent; markers are filled at send time.
 // Blocks are placed at the top (system), at a depth inside the history, or at the end (reply notes
 // appended to the final user turn, the strongest position).
+import { toneBlock, toneReminder } from './tone.js';
 import { echoRule } from './voice/echo.js';
 import { runawayStops } from './runaway.js';
 import { q, one, J, getSetting } from './db.js';
@@ -259,7 +260,8 @@ export function assemble({ chat, speaker, mode = 'reply', history, persona, memb
         const p = [];
         if (scene.mood) p.push(`Mood: ${scene.mood}`);
         if (scene.note) p.push(macros(scene.note, names));
-        return p.length ? `Scene note: ${p.join('. ')}` : '';
+        const tb = toneBlock(scene.tone, scene.toneDrift);
+        return [p.length ? `Scene note: ${p.join('. ')}` : '', tb].filter(Boolean).join('\n');
       }
       case 'lore_depth': return lore.depth.length ? loreText(lore.depth) : '';
       case 'voice': return macros(voice?.text || '', names);
@@ -267,6 +269,8 @@ export function assemble({ chat, speaker, mode = 'reply', history, persona, memb
         let t = macros(b.content || '', names);
         if (!userSpeaker && speaker.post_history) t = (t ? t + '\n' : '') + macros(speaker.post_history, names);
         if (userSpeaker) t = `Write ${names.user}'s next message (the human's character) in first person as ${names.user} would. Only ${names.user}'s words and actions.`;
+        const tr = toneReminder(scene.tone);
+        if (tr) t = (t ? t + '\n' : '') + tr;
         return t;
       }
       default: return b.kind === 'text' ? macros(b.content || '', names) : '';

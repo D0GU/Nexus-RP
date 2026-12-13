@@ -163,7 +163,7 @@ async function boot() {
   catch { clear(app); app.append(h('div.login', h('div.login-card', h('h1.login-title', 'Nexus'), h('p.login-sub', 'Can’t reach the server. Retrying…')))); setTimeout(boot, 4000); return; }
   if (!session.authed) return renderLogin(session.hasUsers);
   const b = await get('/api/bootstrap');
-  Object.assign(S, { user: b.user, characters: b.characters, personas: b.personas, chats: b.chats, lorebooks: b.lorebooks, worlds: b.worlds || [], spend: b.spend, settings: b.settings });
+  Object.assign(S, { tones: b.tones || [], user: b.user, characters: b.characters, personas: b.personas, chats: b.chats, lorebooks: b.lorebooks, worlds: b.worlds || [], spend: b.spend, settings: b.settings });
   S.sidebar = innerWidth <= 860 ? false : localGet('sidebar', true);
   const local = loadLocalAppearance();
   S.appearance = { ...DEFAULT_APPEARANCE, ...(local || b.settings.appearance || {}) };

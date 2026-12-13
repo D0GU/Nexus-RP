@@ -136,3 +136,10 @@ Measured on DeepSeek V4.1 Flash, same story, 4-6 turns each:
 ## Runaway guard (added 2026-12-12)
 - Replies are cut where the model runs past its turn: leaked special tokens (`<｜begin▁of▁sentence｜>`, `<|im_start|>`), copied prompt tags (`<user name=…>`, `<voice>`), or the user's next line. Stop sequences include the DeepSeek BOS token and `<user name=`. Applies to replies, continue, stories and describe.
 - An empty continue says the model treats the reply as finished instead of a raw error.
+
+## Tone (added 2026-12-12)
+- Per chat/story tone in `chats.scene.tone = { preset, custom, strength }`; worlds carry a default (`worlds.tone`) that new chats and stories take unless one is picked in the New chat dialog.
+- Presets compile to concrete rules (server/tone.js): Comedic & light-hearted, Cozy & warm, Adventurous & upbeat, Romantic, Mysterious, Tense thriller, Dark & grim, Epic & heroic, Slice of life; plus the user's own words.
+- Strength: Gentle = in the scene note only. Firm (default) = also a reminder at the very end of every prompt, and every third reply is rated 1-5 on the helper model; a drift note steers the next reply back. Strict = every reply rated; a reply at 2/5 or lower gets one automatic new version with a direction to fix it (client-driven swipe, `toneRetry`).
+- Stories: rules sit right after the narrator prompt (stable, cache-friendly); reminder and drift note go with the passage notes. Tone checks ~$0.00002 each.
+- "Narration:" / "Narrator:" labels are stripped from story paragraphs (not speakers).
