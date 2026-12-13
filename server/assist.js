@@ -1,5 +1,6 @@
 // "Help me write": the helper model fills the fields of something new (world, character card, persona,
 // lore entry, codex entry, story opening, scene note) from a short request plus what is already written.
+import { contentMode, BODY_RULE } from './content.js';
 import { q, one, J } from './db.js';
 import { complete, parseJson } from './openrouter.js';
 import { genSettings, chatRow, personaOf, visibleHistory } from './generate.js';
@@ -119,7 +120,7 @@ export async function assist({ kind, prompt = '', current = {}, keep = true, con
   const r = await complete({
     model: genSettings().helperModel || genSettings().defaultModel, temperature: 0.85, maxTokens: 1400, json: true,
     messages: [
-      { role: 'system', content: `You help someone write ${spec.what} for a roleplay app. Follow their request; where it is vague, make confident, specific choices that fit the background. Use {{user}} for the user's character where needed. Return only a JSON object with these keys:\n{\n${schema}\n}` },
+      { role: 'system', content: `${['character', 'persona', 'story_opening', 'scene'].includes(kind) && contentMode(genSettings()) === 'explicit' ? `Adult content is allowed. ${BODY_RULE}\n` : ''}You help someone write ${spec.what} for a roleplay app. Follow their request; where it is vague, make confident, specific choices that fit the background. Use {{user}} for the user's character where needed. Return only a JSON object with these keys:\n{\n${schema}\n}` },
       { role: 'user', content: [
         bg ? `BACKGROUND\n${bg}` : '',
         have.length ? `ALREADY WRITTEN${keep ? ' (keep these as they are and make everything else fit them)' : ' (rewrite freely)'}:\n${have.map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : v}`).join('\n')}` : '',

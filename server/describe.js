@@ -67,7 +67,7 @@ Rules:
 - Plain prose paragraphs, no headings or lists, no asterisks. About 120-250 words.`;
   const messages = [
     { role: 'system', content: [system, contentRule(contentMode(genSettings())), ctx.join('\n\n')].filter(Boolean).join('\n\n') },
-    { role: 'user', content: `${lines.length ? `The chat so far (newest last):\n${lines.join('\n\n')}\n\n` : ''}Describe ${focusKey === 'people' ? 'the people here' : focusKey === 'place' ? 'the place' : 'the scene'} now${focusKey || !opts.focus ? '' : `, focusing on: ${focus}`}.` },
+    { role: 'user', content: `${lines.length ? `The chat so far (newest last):\n${lines.join('\n\n')}\n\n` : ''}Describe ${focusKey === 'people' ? 'the people here' : focusKey === 'place' ? 'the place' : 'the scene'} now${focusKey || !opts.focus ? '' : `, focusing on: ${focus}`}.${contentMode(genSettings()) === 'explicit' && focusKey !== 'place' ? ' Adult content is on: describe the women (and anyone undressed or being touched) in explicit, sexual terms, naming their bodies plainly.' : ''}` },
   ];
   const { body } = await buildBody({ model, messages, temperature: Math.min(1, g.temperature), maxTokens: Math.max(450, Math.min(g.maxTokens, 700)), reasoning: g.reasoning, sessionId: `nexus-describe-${chat.id}` });
   saveInspection(chat.id, { at: now(), model, speaker: 'Scene', mode: 'describe', body, blocks: [], budget: {}, logitBias: { used: [], skipped: [] }, cap: {} });

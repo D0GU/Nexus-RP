@@ -1,5 +1,6 @@
 // Voice jobs: draft a voice profile + line bank from the card or a reference, forge a character from an
 // idea, and the test bench.
+import { BODY_RULE } from './content.js';
 import { q, one, run, now, tx, J } from './db.js';
 import { complete, parseJson, readSecrets } from './openrouter.js';
 import { genSettings } from './generate.js';
@@ -114,7 +115,7 @@ export async function forgeCharacter(idea, { name = '', explicit = false, world 
   const r = await complete({
     model: helper(), temperature: 0.9, maxTokens: 4000, json: true,
     messages: [
-      { role: 'system', content: `You design roleplay characters (SillyTavern cards). Write plainly and specifically; give the character wants, fears and a situation rather than a list of quirks. No mandated pet names, props in every scene or hardcoded tics. The greeting puts the character in an ordinary moment and leaves the next move to {{user}} (sandbox, no quest hooks). Use {{user}} for the user. ${explicit ? 'Adult content is allowed; describe bodies plainly where relevant.' : 'Keep it non-explicit.'} ${SLIDER_HELP} Return only JSON.` },
+      { role: 'system', content: `You design roleplay characters (SillyTavern cards). Write plainly and specifically; give the character wants, fears and a situation rather than a list of quirks. No mandated pet names, props in every scene or hardcoded tics. The greeting puts the character in an ordinary moment and leaves the next move to {{user}} (sandbox, no quest hooks). Use {{user}} for the user. ${explicit ? `Adult content is allowed. ${BODY_RULE}` : 'Keep it non-explicit.'} ${SLIDER_HELP} Return only JSON.` },
       { role: 'user', content: `Idea: ${idea}${name ? `\nName: ${name}` : ''}${world ? `\nWorld: ${world.name}${world.theme ? ` (${world.theme})` : ''}. ${world.description || ''}\nThe character, their name, background and greeting must belong to this world.` : ''}\n\nReturn JSON:\n{"card": {"name": "", "description": "appearance + background + what they want, 150-350 words", "personality": "1-3 sentences", "scenario": "the situation, 1-3 sentences, direction is {{user}}'s", "first_mes": "greeting, 80-200 words, *actions* in asterisks and \\"speech\\" in quotes", "alternate_greetings": ["a different scene, same format", "another"], "cast_note": "what a stranger sees at first sight, 1-2 sentences", "tags": ["3-6 tags"]},\n "profile": ${PROFILE_SCHEMA},\n "lines": [...]}\n${LINE_RULES}` },
     ],
   }, { kind: 'forge' });

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { contentRule, contentNow, contentMode } from '../content.js';
+import { contentRule, contentNow, contentMode, isLewdScene, BODY_RULE } from '../content.js';
 
 test('content: explicit rule names body parts, bans euphemism and fade-out, keeps characters adult', () => {
   const r = contentRule('explicit');
@@ -18,4 +18,16 @@ test('content: in-scene reminder only during a sex scene in explicit mode', () =
   assert.match(contentNow('explicit', sexy), /sex scene/);
   assert.equal(contentNow('explicit', ['They share a pot of tea.']), '');
   assert.equal(contentNow('fade', sexy), '');
+});
+
+test('content: explicit rule covers bodies and lewd touching, not only sex', () => {
+  const r = contentRule('explicit');
+  assert.match(r, /Bodies: Describe adult women frankly and sexually/); assert.match(r, /Touching: any lewd moment/);
+  assert.match(BODY_RULE, /nipples pressing through cloth/);
+});
+test('content: lewd moments short of sex get the reminder too', () => {
+  const t = ['She sits on his lap.', 'His hands wander over her hips and he squeezes her ass while they kiss.'];
+  assert.equal(isLewdScene(t), true);
+  assert.match(contentNow('explicit', t), /This moment is sexual/);
+  assert.equal(isLewdScene(['She pours the tea and sits by the window.']), false);
 });

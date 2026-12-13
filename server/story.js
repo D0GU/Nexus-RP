@@ -1,7 +1,7 @@
 // Story chats: a narrator writes the world like a book. One passage per turn; each character's beat is a
 // paragraph starting with their name ("Amara: ..."), so every character keeps their own voice brief,
 // dialect and never-list. The user plays their persona; anyone else in the world can appear.
-import { contentRule, contentNow, contentMode } from './content.js';
+import { contentRule, contentNow, contentMode, BODY_RULE } from './content.js';
 import { toneBlock, toneReminder } from './tone.js';
 import { cutRunaway, runawayStops } from './runaway.js';
 import { q, one, run, now, J, migrate, ukey } from './db.js';
@@ -356,7 +356,7 @@ async function createNewcomers(chatId, names, passage, msgId) {
     const r = await complete({
       model: helperModel(chat), temperature: 0.6, maxTokens: 700, json: true,
       messages: [
-        { role: 'system', content: 'You turn a person who just appeared in a roleplay story into a short character card. Use only what the story shows plus reasonable, modest inferences that fit the world. Plain and specific; no lists of quirks. Return JSON only.' },
+        { role: 'system', content: `You turn a person who just appeared in a roleplay story into a short character card. Use only what the story shows plus reasonable, modest inferences that fit the world. Plain and specific; no lists of quirks.${contentMode(genSettings()) === 'explicit' ? ` Adult content is allowed. ${BODY_RULE}` : ''} Return JSON only.` },
         { role: 'user', content: `World: ${world?.name || ''}${world?.theme ? ` (${world.theme})` : ''}. ${world?.description || ''}\n${known ? `Already noted about ${name}: ${known.summary} ${known.details}\n` : ''}\nRecent story:\n${recent}\n\nThe person: ${name}.\nReturn {"create": true|false (false if this is a generic role or crowd, not one individual), "description": "appearance, role, what they want; 60-150 words", "personality": "1-2 sentences", "cast_note": "what a stranger sees at first sight, 1 sentence", "speech": "how they talk, 1-2 sentences, from their lines in the story", "tags": ["2-4 tags"]}` },
       ],
     }, { chatId, kind: 'story-character' });
