@@ -97,7 +97,7 @@ export function pollDrafts() {
 export function forgeDialog(worldId = null) {
   const idea = h('textarea.field', { rows: 4, placeholder: 'e.g. a retired mercenary who runs a noodle stall and pretends she never fought; dry, tired, secretly kind' });
   const name = h('input.field', { placeholder: 'Name (optional)' });
-  const explicit = h('input', { type: 'checkbox' });
+  const explicit = h('input', { type: 'checkbox', checked: S.settings?.gen?.content === 'explicit' });
   const world = worldSelect(worldId, { includeNone: true });
   const btn = h('button.btn.primary', { type: 'submit' }, icon('wand', 15), 'Forge');
   const status = h('p.muted.small');

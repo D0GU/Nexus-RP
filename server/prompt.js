@@ -1,6 +1,7 @@
 // Prompt assembly. The order of the stack IS the order sent; markers are filled at send time.
 // Blocks are placed at the top (system), at a depth inside the history, or at the end (reply notes
 // appended to the final user turn, the strongest position).
+import { contentRule, contentNow, contentMode } from './content.js';
 import { toneBlock, toneReminder } from './tone.js';
 import { echoRule } from './voice/echo.js';
 import { runawayStops } from './runaway.js';
@@ -228,8 +229,9 @@ export function assemble({ chat, speaker, mode = 'reply', history, persona, memb
 
   let codexIds = [];
   const fill = (b) => {
-    if (userSpeaker && b.id === 'main') {
-      return macros(`You write the next message for {{user}}, the human's own character in this roleplay with ${members.map((c) => c.name).join(' and ')}. Write only what {{user}} says and does, in the same style and length as {{user}}'s earlier messages (usually short). Never write lines or actions for ${members.map((c) => c.name).join(' or ')}.`, names);
+    if (b.id === 'main') {
+      const base = userSpeaker ? macros(`You write the next message for {{user}}, the human's own character in this roleplay with ${members.map((c) => c.name).join(' and ')}. Write only what {{user}} says and does, in the same style and length as {{user}}'s earlier messages (usually short). Never write lines or actions for ${members.map((c) => c.name).join(' or ')}.`, names) : macros(b.content || '', names);
+      return [base, contentRule(contentMode(settings))].filter(Boolean).join('\n\n');
     }
     switch (b.id) {
       case 'narration': return macros(NARRATION[chat.narration] || NARRATION.asterisk, names);
@@ -311,6 +313,8 @@ export function assemble({ chat, speaker, mode = 'reply', history, persona, memb
   msgs = mergeRoles(msgs);
 
   let notes = end.map((b) => b.text).join('\n\n');
+  const cNow = contentNow(contentMode(settings), history.slice(-4).map((m) => m.content));
+  if (cNow) { notes = notes ? `${notes}\n\n${cNow}` : cNow; blocks.push({ id: 'content_now', label: 'Adult content (this scene)', place: 'end', tokens: estimate(cNow), text: cNow }); }
   if (instruction) {
     const dir = `Direction for this reply only (from the person playing ${names.user}): ${instruction}. Keep ${userSpeaker ? names.user : names.char}'s voice.`;
     notes = notes ? `${notes}\n\n${dir}` : dir;

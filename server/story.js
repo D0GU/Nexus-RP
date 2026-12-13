@@ -1,6 +1,7 @@
 // Story chats: a narrator writes the world like a book. One passage per turn; each character's beat is a
 // paragraph starting with their name ("Amara: ..."), so every character keeps their own voice brief,
 // dialect and never-list. The user plays their persona; anyone else in the world can appear.
+import { contentRule, contentNow, contentMode } from './content.js';
 import { toneBlock, toneReminder } from './tone.js';
 import { cutRunaway, runawayStops } from './runaway.js';
 import { q, one, run, now, J, migrate, ukey } from './db.js';
@@ -58,6 +59,7 @@ export function assembleStory({ chat, mode, history, persona, members, settings,
 
   add('main', 'Narrator prompt', 'top', macros(STORY_PROMPT, names));
   add('tone', 'Tone', 'top', toneBlock(scene.tone, '', 'story')); // rules up top: stable, so the cached prefix survives
+  add('content', 'Adult content', 'top', contentRule(contentMode(settings)));
   add('world', 'World setting', 'top', worldBrief(chat));
   if (persona?.description) add('persona', 'Your persona', 'top', `<user name="${userName}">\n${macros(persona.description, names)}\n</user>`);
   const lore = activate({ chatId: chat.id, characterIds: members.map((m) => m.id), texts, seed: `${chat.id}:${history.length}`, budgetTokens: Math.floor(contextLimit * 0.2), estimate });
@@ -97,6 +99,7 @@ export function assembleStory({ chat, mode, history, persona, members, settings,
   // tone: the rules up top (stable, cache-friendly), the reminder and any drift note at the end
   const tEnd = [toneReminder(scene.tone), scene.toneDrift ? `The last passage drifted off tone (${scene.toneDrift}); steer back now.` : ''].filter(Boolean).join(' ');
   if (tEnd) add('tone_now', 'Tone reminder', 'end', tEnd);
+  add('content_now', 'Adult content (this scene)', 'end', contentNow(contentMode(settings), history.slice(-4).map((m) => m.content)));
   if (instruction) add('direction', 'One-off direction', 'end', `Direction for this passage only (from the person playing ${userName}): ${instruction}`);
 
   const top = blocks.filter((b) => b.place === 'top');

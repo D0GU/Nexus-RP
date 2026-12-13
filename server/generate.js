@@ -1,5 +1,6 @@
 // Chat generation: speaker choice, streaming a reply, post-passes (dialect, banned-phrase line fix),
 // swipes, continue, impersonate, and background summaries.
+import { contentMode } from './content.js';
 import { findEchoes, echoAllowed } from './voice/echo.js';
 import { cutRunaway } from './runaway.js';
 import { q, one, run, now, J, getSetting, ukey } from './db.js';
@@ -90,7 +91,7 @@ export async function revoiceLine({ chat, speaker, persona, reply, target, avoid
   const r = await complete({
     model: modelFor(chat, speaker), temperature: 0.8, maxTokens: 300, json: true,
     messages: [
-      { role: 'system', content: `You are a line editor for a roleplay. You rewrite ONE marked line so it sounds like ${speaker.name}, keeping what happens and what is meant. Keep the format of the marked line: if it uses *asterisks* for actions keep them; if it is plain prose, add none. Speech stays in "double quotes". Return JSON: {"line": "..."}.` },
+      { role: 'system', content: `You are a line editor for a roleplay. You rewrite ONE marked line so it sounds like ${speaker.name}, keeping what happens and what is meant. Keep the format of the marked line: if it uses *asterisks* for actions keep them; if it is plain prose, add none. Speech stays in "double quotes".${contentMode(genSettings()) === 'explicit' ? ' This is adult fiction: keep explicit words and body-part names as plain as the original; never soften them.' : ''} Return JSON: {"line": "..."}.` },
       { role: 'user', content: `How ${speaker.name} talks:\n${brief}${lines ? `\n\nExample lines:\n${lines}` : ''}\n\nRecent chat:\n${recent}\n\nThe reply, with the line to rewrite marked ⟦like this⟧:\n${marked}\n\n${avoid.length ? `The new line must not contain: ${avoid.map((a) => `"${a}"`).join(', ')}.\n` : ''}${instruction ? `Extra direction: ${instruction}\n` : ''}Rewrite only the marked line. Similar length. Return JSON {"line": "..."}.` },
     ],
   }, { chatId: chat.id, kind });

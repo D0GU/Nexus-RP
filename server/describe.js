@@ -1,6 +1,7 @@
 // "Describe the scene": a narrator pass that paints the current moment in detail (place, light, sound,
 // who is here and how they look) without moving the story. Saved as a scene message (role 'system',
 // meta.describe) so later replies stay consistent with it; it can be regenerated, hidden or deleted.
+import { contentRule, contentMode } from './content.js';
 import { cutRunaway } from './runaway.js';
 import { one, run, now, J } from './db.js';
 import { macros, estimate, cardBlock, castNote } from './prompt.js';
@@ -65,7 +66,7 @@ Rules:
 - Sensory and specific: light, sound, smell, temperature, textures, distances, what is in people's hands.
 - Plain prose paragraphs, no headings or lists, no asterisks. About 120-250 words.`;
   const messages = [
-    { role: 'system', content: `${system}\n\n${ctx.join('\n\n')}` },
+    { role: 'system', content: [system, contentRule(contentMode(genSettings())), ctx.join('\n\n')].filter(Boolean).join('\n\n') },
     { role: 'user', content: `${lines.length ? `The chat so far (newest last):\n${lines.join('\n\n')}\n\n` : ''}Describe ${focusKey === 'people' ? 'the people here' : focusKey === 'place' ? 'the place' : 'the scene'} now${focusKey || !opts.focus ? '' : `, focusing on: ${focus}`}.` },
   ];
   const { body } = await buildBody({ model, messages, temperature: Math.min(1, g.temperature), maxTokens: Math.max(450, Math.min(g.maxTokens, 700)), reasoning: g.reasoning, sessionId: `nexus-describe-${chat.id}` });

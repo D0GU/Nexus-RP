@@ -280,6 +280,7 @@ route('PUT', '/api/settings/:key', async (req, res, p) => {
     v.cacheFriendly = v.cacheFriendly !== false;
     v.storyCreates = v.storyCreates !== false;
     if (!['cheap', 'default'].includes(v.providerRouting)) v.providerRouting = 'cheap';
+    if (!['default', 'explicit', 'fade'].includes(v.content)) v.content = 'default';
   }
   setSetting(p.key, v);
   return { ok: true, value: v };

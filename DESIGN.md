@@ -143,3 +143,9 @@ Measured on DeepSeek V4.1 Flash, same story, 4-6 turns each:
 - Strength: Gentle = in the scene note only. Firm (default) = also a reminder at the very end of every prompt, and every third reply is rated 1-5 on the helper model; a drift note steers the next reply back. Strict = every reply rated; a reply at 2/5 or lower gets one automatic new version with a direction to fix it (client-driven swipe, `toneRetry`).
 - Stories: rules sit right after the narrator prompt (stable, cache-friendly); reminder and drift note go with the passage notes. Tone checks ~$0.00002 each.
 - "Narration:" / "Narrator:" labels are stripped from story paragraphs (not speakers).
+
+## Adult content (added 2026-12-12)
+- Per-user setting `gen.content`: Model decides (default, no instruction) / Explicit / Fade to black. Settings → Models & cost → Adult content.
+- Explicit: a rule at the top of every prompt (stable for caching): sex is written explicitly and in full, body parts named plainly, no euphemisms, no fading or skipping ahead, no disclaimers; every character is an adult. While a sex scene is under way (`isExplicitScene` on the last 4 messages) a one-line reminder joins the reply notes. Applies to chats, stories, describe and impersonate; the line editor (banned/echo fixes) keeps explicit wording.
+- Fade to black: the story cuts away from sex; romance and kissing stay.
+- The forge dialog's "Adult content allowed" box starts ticked when the setting is Explicit.
