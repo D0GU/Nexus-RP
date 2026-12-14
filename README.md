@@ -15,7 +15,7 @@ and puts most of its effort into one thing: making each character **sound like t
 
 ![A one-on-one chat with the character's pictures open beside it](docs/screenshots/chat.png)
 <sub>*A one-on-one chat: narration in \*asterisks\*, a dice roll the character can read, a narrator note, and the character's
-gallery open beside the chat. All screenshots use demo characters.*</sub>
+gallery open beside the chat. All screenshots use demo characters and sample text, not real chats or real model output.*</sub>
 
 ## What it does
 
