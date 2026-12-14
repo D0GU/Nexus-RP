@@ -93,6 +93,7 @@ export function voiceAdvisor({ C, getProfile, isDirty, onApplied }) {
         h('div', h('span.sel-label', 'Now'), h('div.msg-body', { html: renderRP(now.text) })),
         h('div', h('span.sel-label', 'Proposed'), h('div.msg-body', { html: renderRP(next.text) }))),
       h('p.muted.small', `${(now.model || '').split('/').pop()} · ${money((now.cost || 0) + (next.cost || 0))}`));
+      box.closest('.adv-reply')?.querySelector('.adv-act')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); // keep Apply in sight
     } catch (e) { clear(box).append(h('p.err', e.message)); }
   }
 

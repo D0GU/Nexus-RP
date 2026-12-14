@@ -20,8 +20,10 @@ CREATE TABLE IF NOT EXISTS codex_log (
   id INTEGER PRIMARY KEY, chat_id INTEGER NOT NULL, message_id INTEGER, entry_id INTEGER NOT NULL, action TEXT NOT NULL,
   before TEXT, created INTEGER NOT NULL);
 `));
+// worlds.tone lives here, right after the table exists: tone.js is imported first, so on a brand-new database
+// its own ALTER ran before CREATE TABLE worlds and the column was never added (POST /api/worlds then failed)
 for (const sql of ['ALTER TABLE chats ADD COLUMN world_id INTEGER', "ALTER TABLE worlds ADD COLUMN theme TEXT NOT NULL DEFAULT ''",
-  'ALTER TABLE characters ADD COLUMN world_id INTEGER']) migrate((d) => d.exec(sql));
+  'ALTER TABLE characters ADD COLUMN world_id INTEGER', "ALTER TABLE worlds ADD COLUMN tone TEXT NOT NULL DEFAULT ''"]) migrate((d) => d.exec(sql));
 
 /** World for a new chat: the one most of its characters belong to, else the default world. */
 export function worldForCharacters(ids) {

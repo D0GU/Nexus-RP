@@ -2,9 +2,9 @@
 // at three strengths. Firm and strict also check replies on the cheap helper model; a drift note
 // steers the next reply back, and strict regenerates a reply that is clearly off tone (once).
 import { complete, parseJson } from './openrouter.js';
-import { one, run, J, migrate } from './db.js';
+import { one, run, J } from './db.js';
 
-migrate((d) => { try { d.exec("ALTER TABLE worlds ADD COLUMN tone TEXT NOT NULL DEFAULT ''"); } catch { /* already there */ } });
+// worlds.tone is added in codex.js, after CREATE TABLE worlds (import order made it fail on new databases)
 
 export const TONES = {
   comedic: { label: 'Comedic & light-hearted', rules: 'Find the funny side of every beat: banter, misunderstandings, plans that go sideways, absurd details, good comic timing. Characters tease, bicker and laugh, including at themselves. Stakes stay low; danger turns out ridiculous or is over fast. No gore, cruelty, despair or long brooding.' },

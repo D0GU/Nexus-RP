@@ -1078,7 +1078,7 @@ html[data-eink="1"] .refwin { border: 1.5px solid #000; box-shadow: none; animat
 .adv-head h3 { margin: 0 0 2px; font: 600 15px var(--ui); }
 .adv-head p { margin: 0; max-width: 680px; }
 .adv-mark { width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); flex: none; }
-.adv-log { display: flex; flex-direction: column; gap: 12px; max-height: 560px; overflow-y: auto; margin: 6px 0 10px; }
+.adv-log { display: flex; flex-direction: column; gap: 12px; max-height: min(78vh, 980px); overflow-y: auto; margin: 6px 0 10px; }
 .adv-log:empty { display: none; }
 .adv-turn { display: flex; flex-direction: column; gap: 6px; }
 .adv-you { align-self: flex-end; max-width: 80%; background: var(--page); border: 1px solid var(--line); border-radius: 12px 12px 4px 12px; padding: 7px 12px; font: 13.5px/1.45 var(--ui); white-space: pre-wrap; }
