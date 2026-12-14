@@ -4,6 +4,7 @@ import { contentMode } from './content.js';
 import { findEchoes, echoAllowed } from './voice/echo.js';
 import { cutRunaway } from './runaway.js';
 import { q, one, run, now, J, getSetting, ukey } from './db.js';
+import { recordLore } from './lore.js';
 import { DEFAULT_MODEL, CACHE_DIR } from './config.js';
 import { assemble, voiceOf, estimate, macros } from './prompt.js';
 import { buildBody, streamChat, complete, recordSpend, modelInfo, capabilities } from './openrouter.js';
@@ -273,6 +274,8 @@ export async function generate(opts, send, signal) {
       chat.id, 'char', speaker.id, speaker.name, text, model, cost, JSON.stringify(meta), now(), now());
     msgId = Number(r.lastInsertRowid);
   }
+  // lorebook timers (sticky / cooldown) start with a saved reply; a continue extends one and starts nothing
+  if (mode !== 'continue') recordLore(chat.id, asm.loreTurn, asm.loreStarted);
   // example-line rotation memory
   {
     const scene = J(one('SELECT scene FROM chats WHERE id = ?', chat.id)?.scene, {});

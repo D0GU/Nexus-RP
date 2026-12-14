@@ -2,9 +2,10 @@
 // (character page, a character's avatar in a chat), upload by button, drag & drop or paste.
 import { get, post, patch, del, api } from '../api.js';
 import { h, clear, icon, toast, modal, ask, confirmBox } from '../dom.js';
-import { S } from '../state.js';
+import { S, emit } from '../state.js';
 import { refresh, navigate } from '../main.js';
 import { popMenu } from './sidebar.js';
+import { openViewer } from './viewer.js';
 
 const ACCEPT = 'image/png,image/jpeg,image/webp,image/gif';
 
@@ -35,15 +36,15 @@ export async function galleryTab(body, C) {
       g.caption ? h('span.gal-cap', g.caption) : null)));
     if (!items.length) grid.append(h('div.gal-empty', icon('image', 24), h('p', 'No images yet.'), h('p.muted.small', 'Drop images here, paste one (Ctrl+V), or upload. Portraits you paint on the Portrait tab land here too.')));
   };
-  file.addEventListener('change', async () => { if (await uploadFiles(C.id, [...file.files])) { await load(); refresh(); } file.value = ''; });
+  file.addEventListener('change', async () => { if (await uploadFiles(C.id, [...file.files])) { await load(); refresh(); emit('gallery', C.id); } file.value = ''; });
   const drop = h('div.gal-drop', grid);
   drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
   drop.addEventListener('dragleave', () => drop.classList.remove('over'));
-  drop.addEventListener('drop', async (e) => { e.preventDefault(); drop.classList.remove('over'); if (await uploadFiles(C.id, [...e.dataTransfer.files])) { await load(); refresh(); } });
+  drop.addEventListener('drop', async (e) => { e.preventDefault(); drop.classList.remove('over'); if (await uploadFiles(C.id, [...e.dataTransfer.files])) { await load(); refresh(); emit('gallery', C.id); } });
   const onPaste = async (e) => {
     if (!document.body.contains(drop)) { document.removeEventListener('paste', onPaste); return; }
     const imgs = [...(e.clipboardData?.files || [])].filter((f) => f.type.startsWith('image/'));
-    if (imgs.length && await uploadFiles(C.id, imgs)) { await load(); refresh(); }
+    if (imgs.length && await uploadFiles(C.id, imgs)) { await load(); refresh(); emit('gallery', C.id); }
   };
   document.addEventListener('paste', onPaste);
   body.append(h('div.gal-head', h('button.btn.primary', { on: { click: () => file.click() } }, icon('upload', 14), 'Add images'), file, count, h('span.grow'),
@@ -68,14 +69,16 @@ export async function openGallery(C, start = 0, { items = null, onChange = null 
     h('div.lb-main', prev, stage, next), cap, strip);
   const m = modal(box, { onClose: () => document.removeEventListener('keydown', onKey) });
   m.box.classList.add('lb-modal');
-  const changed = () => { onChange?.(); refresh(); };
+  const notify = () => { onChange?.(); emit('gallery', C.id); };
+  const changed = () => { notify(); refresh(); };
   function draw() {
     const g = items[k];
     img.src = g.url;
     pos.textContent = `${k + 1} / ${items.length}`;
     clear(cap).append(g.caption ? h('span', g.caption) : h('span.muted', 'No caption'),
-      h('button.link', { on: { click: async () => { const v = await ask('Caption', { value: g.caption, placeholder: 'What the picture shows (the model reads this if you show it in a chat)' }); if (v === null) return; Object.assign(g, await patch(`/api/gallery/${g.id}`, { caption: v })); draw(); onChange?.(); } } }, 'Edit'));
+      h('button.link', { on: { click: async () => { const v = await ask('Caption', { value: g.caption, placeholder: 'What the picture shows (the model reads this if you show it in a chat)' }); if (v === null) return; Object.assign(g, await patch(`/api/gallery/${g.id}`, { caption: v })); draw(); notify(); } } }, 'Edit'));
     clear(tools).append(
+      /^#\/c\//.test(location.hash) && innerWidth > 860 ? h('button.chip.ghost', { title: 'Keep this picture open beside the chat while you write', on: { click: () => { m.close(); openViewer(C, { index: k }).catch(() => {}); } } }, icon('image', 13), 'Beside chat') : null,
       S.chat && S.chat.members?.some((x) => x.id === C.id) ? h('button.chip', { title: 'Post this picture in the open chat', on: { click: () => sendToChat(g, S.chat.id) } }, icon('chat', 13), 'Show in chat') : null,
       g.file !== C.avatar ? h('button.chip.ghost', { title: 'Use as portrait', on: { click: async () => { const r = await post(`/api/gallery/${g.id}/avatar`); C.avatar = r.avatar; toast('Portrait set.'); draw(); changed(); } } }, icon('user', 13), 'Use as portrait') : h('span.badge', 'portrait'),
       h('a.icon-btn', { href: g.url, download: `${C.name}-${g.id}`, title: 'Download' }, icon('download', 16)),
@@ -98,7 +101,7 @@ export async function openGallery(C, start = 0, { items = null, onChange = null 
   async function reorder(dir) {
     const [g] = items.splice(k, 1); items.splice(k + dir, 0, g); k += dir;
     await patch(`/api/gallery/${g.id}`, { order: items.map((x) => x.id) });
-    drawStrip(); draw(); onChange?.();
+    drawStrip(); draw(); notify();
   }
   function go(d) { const n = k + d; if (n >= 0 && n < items.length) { k = n; draw(); } }
   const onKey = (e) => { if (e.key === 'ArrowLeft') go(-1); else if (e.key === 'ArrowRight') go(1); };

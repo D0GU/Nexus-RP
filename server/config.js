@@ -11,7 +11,9 @@ export const CACHE_DIR = process.env.NEXUS_CACHE || path.join(DATA_DIR, 'cache')
 export const MEDIA_DIR = process.env.NEXUS_MEDIA || path.join(DATA_DIR, 'media');
 export const PORT = Number(process.env.NEXUS_PORT || 38308);
 export const HOST = process.env.NEXUS_HOST || '127.0.0.1';
-export const WEB_DIST = path.join(ROOT, 'web/dist');
+export const WEB_DIST = process.env.NEXUS_WEB_DIST ? path.resolve(ROOT, process.env.NEXUS_WEB_DIST) : path.join(ROOT, 'web/dist');
+// tests can point the OpenRouter client at a local stand-in
+export const OPENROUTER_API = process.env.NEXUS_OPENROUTER_API || 'https://openrouter.ai/api/v1';
 export const BACKUP_DIR = process.env.NEXUS_BACKUPS || '/mnt/data/nexus-backups';
 export const COMFY_URL = process.env.NEXUS_COMFY || 'http://192.168.1.142:8188';
 export const TZ = process.env.TZ || 'America/Belize';

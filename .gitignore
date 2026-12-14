@@ -1,7 +1,12 @@
 node_modules/
-web/dist/
+web/dist
+web/dist-stage/
+web/dist.new/
+web/dist.old/
+.deployed-server
 *.sqlite
 *.sqlite-*
 *.log
 .env
 secrets.json
+web/releases/

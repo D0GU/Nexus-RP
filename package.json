@@ -5,6 +5,8 @@
   "scripts": {
     "dev": "vite --config web/vite.config.js",
     "build": "vite build --config web/vite.config.js",
+    "deploy": "bash scripts/deploy.sh",
+    "stage": "bash scripts/stage.sh",
     "start": "node server/index.js",
     "test": "node --test server/test/*.test.js"
   },

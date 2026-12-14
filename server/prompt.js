@@ -208,7 +208,7 @@ export function assemble({ chat, speaker, mode = 'reply', history, persona, memb
   // lore: scan the last messages (all books' scan depth handled inside)
   const texts = history.slice(-10).map((m) => m.content);
   const lore = activate({ chatId: chat.id, characterIds: members.map((m) => m.id), texts, seed: `${chat.id}:${history.length}`,
-    budgetTokens: Math.floor(contextLimit * 0.25), estimate });
+    budgetTokens: Math.floor(contextLimit * 0.25), estimate, turn: history.length });
   const loreText = (arr) => arr.map((e) => macros(e.content, names)).join('\n\n');
 
   // voice
@@ -339,7 +339,8 @@ export function assemble({ chat, speaker, mode = 'reply', history, persona, memb
   const never = userSpeaker ? [] : voiceOf(speaker).never;
   return {
     messages: msgs, prefill, blocks: blocks.map(({ text, ...b }) => ({ ...b, preview: text.slice(0, 400) })),
-    budget: { context: contextLimit, used, historyKept: kept.length, historyDropped: dropped, lore: lore.list.map((e) => ({ id: e.id, book: e.book, comment: e.comment || J(e.keys, [])[0] || '' })) },
+    budget: { context: contextLimit, used, historyKept: kept.length, historyDropped: dropped, lore: lore.list.map((e) => ({ id: e.id, book: e.book, comment: e.comment || J(e.keys, [])[0] || '', why: e.why })), loreDropped: lore.dropped },
+    loreTurn: lore.turn, loreStarted: lore.started,
     keptIds: kept.map((m) => m.id), lineIds: voice?.lineIds || [], codexIds, meter: voice?.meter || null, never,
     stop: runawayStops(names.user, members.filter((c) => c.id !== speaker.id).map((c) => c.name)),
   };

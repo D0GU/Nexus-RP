@@ -14,6 +14,7 @@ import { renderPersonas } from './views/personas.js';
 import { renderLore } from './views/lore.js';
 import { renderWorlds } from './views/worlds.js';
 import { renderRightPanel, toggleRightPanel } from './views/panel.js';
+import { syncViewers } from './views/viewer.js';
 import { openSettings } from './views/settings.js';
 
 const app = $('#app');
@@ -142,6 +143,7 @@ async function route() {
   renderTopbar();
   renderFooter();
   renderRightPanel();
+  syncViewers();
   closeSidebarOnMobile();
 }
 

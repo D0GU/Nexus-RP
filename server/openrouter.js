@@ -2,7 +2,7 @@
 // the cached model list (capabilities + prices), and spend accounting.
 import fs from 'node:fs';
 import path from 'node:path';
-import { CONFIG_DIR, CACHE_DIR } from './config.js';
+import { CONFIG_DIR, CACHE_DIR, OPENROUTER_API } from './config.js';
 import { run, q, one, now, getSetting, migrate, currentUser } from './db.js';
 
 const SECRETS = path.join(CONFIG_DIR, 'secrets.json');
@@ -15,7 +15,7 @@ export function writeSecrets(patch) {
   fs.renameSync(SECRETS + '.tmp', SECRETS);
 }
 
-const API = 'https://openrouter.ai/api/v1';
+const API = OPENROUTER_API;
 const HEADERS = { 'X-Title': 'Nexus', 'HTTP-Referer': 'https://nexus.kdash.site' };
 
 // ---------------------------------------------------------------- models (cached 6 h)

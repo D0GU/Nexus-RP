@@ -6,7 +6,7 @@ import { toneBlock, toneReminder } from './tone.js';
 import { cutRunaway, runawayStops } from './runaway.js';
 import { q, one, run, now, J, migrate, ukey } from './db.js';
 import { macros, estimate, voiceBlock, cardBlock, castNote, mergeRoles, voiceOf, fitHistory } from './prompt.js';
-import { activate } from './lore.js';
+import { activate, recordLore } from './lore.js';
 import { codexContext, worldBrief, worldOfChat } from './codex.js';
 import { buildBody, streamChat, recordSpend, modelInfo, capabilities, complete, parseJson } from './openrouter.js';
 import { applyDialect } from './voice/dialect.js';
@@ -62,7 +62,7 @@ export function assembleStory({ chat, mode, history, persona, members, settings,
   add('content', 'Adult content', 'top', contentRule(contentMode(settings)));
   add('world', 'World setting', 'top', worldBrief(chat));
   if (persona?.description) add('persona', 'Your persona', 'top', `<user name="${userName}">\n${macros(persona.description, names)}\n</user>`);
-  const lore = activate({ chatId: chat.id, characterIds: members.map((m) => m.id), texts, seed: `${chat.id}:${history.length}`, budgetTokens: Math.floor(contextLimit * 0.2), estimate });
+  const lore = activate({ chatId: chat.id, characterIds: members.map((m) => m.id), texts, seed: `${chat.id}:${history.length}`, budgetTokens: Math.floor(contextLimit * 0.2), estimate, turn: history.length });
   const loreText = [...lore.before_char, ...lore.after_char, ...lore.depth].map((e) => macros(e.content, names)).join('\n\n');
   if (loreText) add('lore', 'Lore', settings.cacheFriendly !== false ? 'end' : 'top', `<lore>\n${loreText}\n</lore>`);
   // full cards for the cast (shortened when the cast is big), one line each for the rest of the world
@@ -134,7 +134,8 @@ export function assembleStory({ chat, mode, history, persona, members, settings,
   return {
     messages: msgs, prefill, known, roster,
     blocks: blocks.map(({ text, ...b }) => ({ ...b, preview: text.slice(0, 400) })),
-    budget: { context: contextLimit, used, historyKept: kept.length, historyDropped: history.length - kept.length, lore: lore.list.map((e) => ({ id: e.id, book: e.book, comment: e.comment || '' })) },
+    budget: { context: contextLimit, used, historyKept: kept.length, historyDropped: history.length - kept.length, lore: lore.list.map((e) => ({ id: e.id, book: e.book, comment: e.comment || '', why: e.why })), loreDropped: lore.dropped },
+    loreTurn: lore.turn, loreStarted: lore.started,
     keptIds: kept.map((m) => m.id), lineIds, codexIds: cx.ids, meters, never,
     stop: runawayStops(userName),
   };
@@ -290,6 +291,7 @@ export async function generateStory(opts, send, signal) {
       chat.id, 'char', null, 'Narrator', text, model, cost, JSON.stringify(meta), now(), now());
     msgId = Number(r.lastInsertRowid);
   }
+  if (mode !== 'continue') recordLore(chat.id, asm.loreTurn, asm.loreStarted);
   if (Object.keys(echoGaps).length) {
     const scene = J(chatRow(chat.id).scene, {});
     scene.echoGap = { ...(scene.echoGap || {}), ...echoGaps };

@@ -11,12 +11,14 @@ import * as acc from './accounts.js';
 import { readSecrets, writeSecrets, listModels, capabilities, spendSummary, keyStatus } from './openrouter.js';
 import { generate, revoiceLine, inspection, maybeSummarize, speakerMeter, membersOf, personaOf, chatRow, visibleHistory,
   messageOut, genSettings, DEFAULT_GEN, monthTotal, modelFor, codexAfterReply, helperModel as helperModelFor } from './generate.js';
-import { assemble, getStack, DEFAULT_STACK, BLOCK_HELP, NARRATION, macros } from './prompt.js';
+import { assemble, getStack, DEFAULT_STACK, BLOCK_HELP, NARRATION, macros, estimate } from './prompt.js';
+import { loreStatus } from './lore.js';
+import { splitRoll, rollDice, rollText } from './dice.js';
 import * as codex from './codex.js';
 import { generateStory, storyMeters, isStory, newcomerJobs, setNewcomerHook } from './story.js';
 import { assist } from './assist.js';
 import { describeScene } from './describe.js';
-import { draftVoice, draftPersonaVoice, forgeCharacter, testVoice } from './voiceops.js';
+import { draftVoice, draftPersonaVoice, forgeCharacter, testVoice, adviseVoice, applyVoice } from './voiceops.js';
 import { normalizeProfile } from './voice/profile.js';
 import { DIALECT_PRESETS } from './voice/dialect.js';
 import { dialogueSpans } from './voice/slop.js';
@@ -139,14 +141,25 @@ function lorebookList() {
   }));
 }
 
+// Lorebook timing, recursion and inclusion-group fields, cleaned (missing ones fall back to `cur`, else off)
+const TIMING = ['sticky', 'cooldown', 'delay', 'no_recurse', 'no_chain', 'chain_only', 'grp', 'grp_weight', 'grp_first'];
+function timing(e, cur = {}) {
+  const n = (k, max, def = 0) => (k in e ? Math.max(0, Math.min(max, Math.trunc(Number(e[k]) || 0))) : (cur[k] ?? def));
+  const b = (k) => (k in e ? (e[k] ? 1 : 0) : (cur[k] ?? 0));
+  return { sticky: n('sticky', 999), cooldown: n('cooldown', 999), delay: n('delay', 9999), no_recurse: b('no_recurse'), no_chain: b('no_chain'), chain_only: b('chain_only'),
+    grp: 'grp' in e ? str(e.grp, 120).trim() : (cur.grp ?? ''), grp_weight: 'grp_weight' in e ? Math.max(1, Math.min(1000, Math.trunc(Number(e.grp_weight)) || 100)) : (cur.grp_weight ?? 100), grp_first: b('grp_first') };
+}
 function insertEntries(bookId, entries) {
   for (const e of entries) {
-    run(`INSERT INTO entries(lorebook_id, keys, secondary, logic, content, comment, constant, enabled, position, depth, ord, probability)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, bookId, JSON.stringify(arr(e.keys, 60, 100)), JSON.stringify(arr(e.secondary, 60, 100)),
+    const t = timing(e);
+    run(`INSERT INTO entries(lorebook_id, keys, secondary, logic, content, comment, constant, enabled, position, depth, ord, probability,
+      sticky, cooldown, delay, no_recurse, no_chain, chain_only, grp, grp_weight, grp_first)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, bookId, JSON.stringify(arr(e.keys, 60, 100)), JSON.stringify(arr(e.secondary, 60, 100)),
     ['and_any', 'not_all', 'not_any', 'and_all'].includes(e.logic) ? e.logic : 'and_any', str(e.content, 20000), str(e.comment, 200),
     e.constant ? 1 : 0, e.enabled === false ? 0 : 1, ['before_char', 'after_char', 'depth'].includes(e.position) ? e.position : 'before_char',
     Number.isFinite(+e.depth) ? Math.max(0, Math.min(50, +e.depth)) : 4, Number.isFinite(+e.order) ? +e.order : (Number.isFinite(+e.ord) ? +e.ord : 100),
-    Number.isFinite(+e.probability) ? Math.max(0, Math.min(100, +e.probability)) : 100);
+    Number.isFinite(+e.probability) ? Math.max(0, Math.min(100, +e.probability)) : 100,
+    t.sticky, t.cooldown, t.delay, t.no_recurse, t.no_chain, t.chain_only, t.grp, t.grp_weight, t.grp_first);
   }
 }
 
@@ -180,7 +193,7 @@ function createCharacterFromCard(card, avatarBuf, lorebook) {
     const r = run(`INSERT INTO characters(name, description, personality, scenario, first_mes, alt_greetings, mes_example, system_prompt, post_history,
       creator_notes, tags, creator, version, extensions, created, updated) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     str(card.name, 120) || 'Unnamed', str(card.description, 50000), str(card.personality, 20000), str(card.scenario, 20000), str(card.first_mes, 30000),
-    JSON.stringify(arr(card.alternate_greetings, 20, 30000)), str(card.mes_example, 30000), str(card.system_prompt, 20000), str(card.post_history_instructions, 20000),
+    JSON.stringify(arr(card.alternate_greetings, 100, 30000)), str(card.mes_example, 30000), str(card.system_prompt, 20000), str(card.post_history_instructions, 20000),
     str(card.creator_notes, 20000), JSON.stringify(arr(card.tags, 30, 60)), str(card.creator, 120), str(card.character_version, 60), JSON.stringify(card.extensions || {}), now(), now());
     const id = Number(r.lastInsertRowid);
     if (avatarBuf) { try { run('UPDATE characters SET avatar = ? WHERE id = ?', saveMedia(avatarBuf, `char${id}`), id); } catch { /* no art */ } }
@@ -343,7 +356,7 @@ route('PATCH', '/api/characters/:id', async (req, res, p) => {
   const cur = one('SELECT * FROM characters WHERE id = ?', int(p.id)) || notFound();
   const sets = []; const vals = [];
   for (const f of CHAR_FIELDS) if (f in b) { sets.push(`${f} = ?`); vals.push(str(b[f], f === 'name' ? 120 : 60000)); }
-  if ('alt_greetings' in b) { sets.push('alt_greetings = ?'); vals.push(JSON.stringify(arr(b.alt_greetings, 20, 30000))); }
+  if ('alt_greetings' in b) { sets.push('alt_greetings = ?'); vals.push(JSON.stringify(arr(b.alt_greetings, 100, 30000))); }
   if ('tags' in b) { sets.push('tags = ?'); vals.push(JSON.stringify(arr(b.tags, 30, 60))); }
   if ('fav' in b) { sets.push('fav = ?'); vals.push(b.fav ? 1 : 0); }
   if ('world_id' in b) { sets.push('world_id = ?'); vals.push(b.world_id ? (one('SELECT id FROM worlds WHERE id = ?', int(b.world_id)) || notFound()).id : null); }
@@ -395,6 +408,19 @@ route('GET', '/api/characters/:id/export.png', (req, res, p) => {
 }, { raw: true });
 
 // voice
+// voice advisor: propose (nothing saved) / apply a proposal or its undo (returns the next undo)
+route('POST', '/api/characters/:id/voice/advise', async (req, res, p) => {
+  const c = one('SELECT * FROM characters WHERE id = ?', int(p.id)) || notFound();
+  const b = await readBody(req, 256 * 1024);
+  return adviseVoice(c.id, { profile: b.profile || null, request: str(b.request, 2000), history: Array.isArray(b.history) ? b.history.slice(-6) : [] });
+});
+route('POST', '/api/characters/:id/voice/apply', async (req, res, p) => {
+  const c = one('SELECT * FROM characters WHERE id = ?', int(p.id)) || notFound();
+  const b = await readBody(req, 256 * 1024);
+  const undo = applyVoice(c.id, { profile: b.profile || null, addLines: Array.isArray(b.addLines) ? b.addLines.slice(0, 20) : [],
+    removeLineIds: Array.isArray(b.removeLineIds) ? b.removeLineIds.slice(0, 60) : [], source: str(b.source, 120) || 'advisor' });
+  return { character: charOut(one('SELECT * FROM characters WHERE id = ?', c.id), true), undo };
+});
 route('POST', '/api/characters/:id/voice/draft', async (req, res, p) => {
   const c = one('SELECT * FROM characters WHERE id = ?', int(p.id)) || notFound();
   const b = await readBody(req, 4 * 1024 * 1024);
@@ -576,6 +602,7 @@ route('PATCH', '/api/lorebooks/:id', async (req, res, p) => {
   const b = await readBody(req);
   const cur = one('SELECT * FROM lorebooks WHERE id = ?', int(p.id)) || notFound();
   const scope = ['global', 'character', 'chat'].includes(b.scope) ? b.scope : cur.scope;
+  if ('recursive' in b) run('UPDATE lorebooks SET recursive = ? WHERE id = ?', b.recursive ? 1 : 0, cur.id);
   run('UPDATE lorebooks SET name = ?, scope = ?, owner_id = ?, enabled = ?, scan_depth = ?, updated = ? WHERE id = ?', str(b.name ?? cur.name, 120).trim() || cur.name, scope,
     scope === 'global' ? null : (b.owner_id !== undefined ? int(b.owner_id) : cur.owner_id), 'enabled' in b ? (b.enabled ? 1 : 0) : cur.enabled,
     Math.max(1, Math.min(20, Number(b.scan_depth ?? cur.scan_depth) || 3)), now(), cur.id);
@@ -613,6 +640,9 @@ route('PATCH', '/api/entries/:id', async (req, res, p) => {
   const b = await readBody(req, 128 * 1024);
   const cur = one('SELECT * FROM entries WHERE id = ?', int(p.id)) || notFound();
   const v = (k, conv) => (k in b ? conv(b[k]) : cur[k]);
+  const t = timing(b, cur);
+  run(`UPDATE entries SET sticky = ?, cooldown = ?, delay = ?, no_recurse = ?, no_chain = ?, chain_only = ?, grp = ?, grp_weight = ?, grp_first = ? WHERE id = ?`,
+    ...TIMING.map((k) => t[k]), cur.id);
   run(`UPDATE entries SET keys = ?, secondary = ?, logic = ?, content = ?, comment = ?, constant = ?, enabled = ?, position = ?, depth = ?, ord = ?, probability = ? WHERE id = ?`,
     'keys' in b ? JSON.stringify(arr(b.keys, 60, 100)) : cur.keys, 'secondary' in b ? JSON.stringify(arr(b.secondary, 60, 100)) : cur.secondary,
     v('logic', (x) => (['and_any', 'not_all', 'not_any', 'and_all'].includes(x) ? x : cur.logic)), v('content', (x) => str(x, 20000)), v('comment', (x) => str(x, 200)),
@@ -740,10 +770,30 @@ route('POST', '/api/chats/:id/messages', async (req, res, p) => {
   const chat = chatRow(int(p.id)) || notFound();
   const content = str(b.content, 60000).trim();
   if (!content) bad('empty message');
-  const persona = personaOf(chat);
-  const r = run('INSERT INTO messages(chat_id, role, persona_id, name, content, created, updated) VALUES(?,?,?,?,?,?,?)', chat.id, 'user', persona?.id ?? null, persona?.name || 'You', content, now(), now());
+  let r;
+  if (b.role === 'system') { // /sys: a narrator note everyone reads, no reply
+    r = run('INSERT INTO messages(chat_id, role, name, content, meta, created, updated) VALUES(?,?,?,?,?,?,?)', chat.id, 'system', 'Narrator', content, JSON.stringify({ note: true }), now(), now());
+  } else if (b.role === 'char') { // /as: a line written for a character, no generation
+    const who = membersOf(chat.id).find((m) => m.id === Number(b.character_id)) || bad('That character is not in this chat.');
+    r = run('INSERT INTO messages(chat_id, role, character_id, name, content, meta, created, updated) VALUES(?,?,?,?,?,?,?,?)', chat.id, 'char', who.id, who.name, content, JSON.stringify({ manual: true }), now(), now());
+  } else {
+    const persona = personaOf(chat);
+    r = run('INSERT INTO messages(chat_id, role, persona_id, name, content, created, updated) VALUES(?,?,?,?,?,?,?)', chat.id, 'user', persona?.id ?? null, persona?.name || 'You', content, now(), now());
+  }
   run('UPDATE chats SET updated = ? WHERE id = ?', now(), chat.id);
   return messageOut(one('SELECT * FROM messages WHERE id = ?', Number(r.lastInsertRowid)));
+});
+// /roll: real dice, posted as a roll card the characters read ("Dogu rolls 2d6+1 for lockpicking: 4 + 3 + 1 = 8.")
+route('POST', '/api/chats/:id/roll', async (req, res, p) => {
+  const b = await readBody(req);
+  const chat = chatRow(int(p.id)) || notFound();
+  const { expr, label } = b.expr !== undefined ? { expr: str(b.expr, 200), label: str(b.label, 120).trim() } : splitRoll(str(b.args, 300));
+  let r; try { r = rollDice(expr); } catch (e) { bad(e.message); }
+  const who = str(b.who, 120).trim() || personaOf(chat)?.name || 'You';
+  const ins = run('INSERT INTO messages(chat_id, role, name, content, meta, created, updated) VALUES(?,?,?,?,?,?,?)', chat.id, 'system', 'Dice', rollText(who, r, label),
+    JSON.stringify({ roll: { expr: r.expr, total: r.total, detail: r.detail, label, who } }), now(), now());
+  run('UPDATE chats SET updated = ? WHERE id = ?', now(), chat.id);
+  return messageOut(one('SELECT * FROM messages WHERE id = ?', Number(ins.lastInsertRowid)));
 });
 route('PATCH', '/api/messages/:id', async (req, res, p) => {
   const b = await readBody(req, 256 * 1024);
@@ -997,6 +1047,21 @@ route('POST', '/api/chats/:id/summarize', async (req, res, p) => {
   const s = await maybeSummarize(chat.id, Number.MAX_SAFE_INTEGER, { force: true });
   return { summary: s ?? chatRow(chat.id).summary };
 });
+// lore status for /lore: what the next reply would get and why, what stayed out, running timers.
+// ?text= adds a line as if it were the next message (/lore test …).
+route('GET', '/api/chats/:id/lore', async (req, res, p) => {
+  const chat = chatRow(int(p.id)) || notFound();
+  const sp = new URL(req.url, 'http://x').searchParams;
+  const history = visibleHistory(chat.id, Number.MAX_SAFE_INTEGER);
+  const texts = history.slice(-10).map((m) => m.content);
+  const extra = str(sp.get('text'), 2000).trim();
+  if (extra) texts.push(extra);
+  const g = genSettings();
+  const info = await modelInfo(chat.model || g.defaultModel).catch(() => null);
+  const ctxTokens = info?.context || 32000;
+  return loreStatus({ chatId: chat.id, characterIds: membersOf(chat.id).map((m) => m.id), texts, turn: history.length + (extra ? 1 : 0),
+    seed: `${chat.id}:${history.length}`, budgetTokens: Math.floor(ctxTokens * (isStory(chat) ? 0.2 : 0.25)), estimate });
+});
 route('GET', '/api/chats/:id/meter', (req, res, p) => (isStory(chatRow(int(p.id))) ? storyMeters(int(p.id)) : membersOf(int(p.id)).map((m) => speakerMeter(int(p.id), m)).filter(Boolean)));
 
 // backups
@@ -1044,7 +1109,11 @@ const server = http.createServer(async (req, res) => {
       if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405); return res.end(); }
       return serveStatic(req, res, pathname);
     }
-    if (pathname === '/api/health') return send(res, 200, { ok: true });
+    if (pathname === '/api/health') {
+      // the deploy script waits for busy: 0 before restarting; only local requests (not through Caddy) see it
+      const local = !req.headers['x-forwarded-for'] && /^(::ffff:)?127\.0\.0\.1$|^::1$/.test(req.socket.remoteAddress || '');
+      return send(res, 200, local ? { ok: true, busy: busy.size, drafting: draftRunning } : { ok: true });
+    }
     const r = routes.find((x) => x.method === req.method && x.re.test(pathname));
     if (!r) notFound();
     if (req.method !== 'GET' && req.headers['x-nexus'] !== '1') throw new HttpError(403, 'forbidden');

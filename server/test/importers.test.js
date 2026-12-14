@@ -6,6 +6,9 @@ import { readPngText, writePngText, pngSize, crc32, pngChunk } from '../importer
 import { parseCardFile, toCardV2 } from '../importers/stcard.js';
 import { parseWorld, toWorld } from '../importers/stworld.js';
 import { readZip } from '../importers/zip.js';
+
+// timing / recursion / group fields every normalized entry carries (all off by default)
+const EXTRAS = { sticky: 0, cooldown: 0, delay: 0, no_recurse: false, no_chain: false, chain_only: false, grp: '', grp_weight: 100, grp_first: false };
 import { extractText } from '../importers/textextract.js';
 import { pickPassages } from '../importers/refpick.js';
 import { buildWorkflow, comfyStatus, DEFAULT_CKPT, DEFAULT_NEGATIVE, QUALITY_PREFIX } from '../importers/comfy.js';
@@ -128,7 +131,7 @@ test('stcard: V2 PNG card with character_book', () => {
   assert.equal(card.extensions.talkativeness, '0.5');
   assert.equal(lorebook.name, 'Mara book');
   assert.equal(lorebook.entries.length, 2);
-  assert.deepEqual(lorebook.entries[0], {
+  assert.deepEqual(lorebook.entries[0], { ...EXTRAS,
     keys: ['dock', 'harbor'], secondary: ['night'], logic: 'and_all', content: 'The docks are dangerous.', comment: 'Docks',
     constant: false, enabled: true, position: 'depth', depth: 2, order: 50, probability: 70,
   });
@@ -187,7 +190,7 @@ test('stworld: ST world file format and toWorld round trip', () => {
   };
   const w = parseWorld(world);
   assert.equal(w.entries.length, 4);
-  assert.deepEqual(w.entries[0], {
+  assert.deepEqual(w.entries[0], { ...EXTRAS,
     keys: ['king', 'crown'], secondary: ['gold'], logic: 'not_all', content: 'The king is ill.', comment: 'King',
     constant: true, enabled: false, position: 'depth', depth: 6, order: 100, probability: 30,
   });
@@ -213,7 +216,7 @@ test('stworld: V2 character_book format', () => {
   assert.equal(w.entries[0].position, 'depth');
   assert.equal(w.entries[0].logic, 'and_all');
   const noExt = parseWorld({ entries: [{ keys: ['k'], content: 'c', position: 'after_char', insertion_order: 7 }] });
-  assert.deepEqual(noExt.entries[0], {
+  assert.deepEqual(noExt.entries[0], { ...EXTRAS,
     keys: ['k'], secondary: [], logic: 'and_any', content: 'c', comment: '', constant: false, enabled: true,
     position: 'after_char', depth: 4, order: 7, probability: 100,
   });
@@ -368,4 +371,18 @@ test('comfy: status reports ok=false for unreachable host', async () => {
   const s = await comfyStatus('http://127.0.0.1:9');
   assert.equal(s.ok, false);
   assert.deepEqual(s.checkpoints, []);
+});
+
+test('stworld: timing, recursion and inclusion groups survive import and both exports', async () => {
+  const { toCharacterBook } = await import('../importers/stworld.js');
+  const world = { entries: { 0: { uid: 0, key: ['storm'], content: 'A storm.', sticky: 3, cooldown: 4, delay: 6, excludeRecursion: true, preventRecursion: true,
+    delayUntilRecursion: false, group: 'weather', groupWeight: 30, groupOverride: true } } };
+  const w = parseWorld(world);
+  assert.deepEqual({ ...w.entries[0], keys: undefined, content: undefined }, { ...w.entries[0], keys: undefined, content: undefined,
+    sticky: 3, cooldown: 4, delay: 6, no_recurse: true, no_chain: true, chain_only: false, grp: 'weather', grp_weight: 30, grp_first: true });
+  assert.deepEqual(parseWorld(toWorld('x', w.entries)).entries, w.entries);
+  assert.deepEqual(parseWorld(toCharacterBook('x', w.entries)).entries, w.entries);
+  // V2 card books keep them snake_case in extensions
+  const v2 = parseWorld({ entries: [{ keys: ['a'], content: 'b', extensions: { sticky: 2, delay_until_recursion: true, group: 'g', group_weight: 7 } }] });
+  assert.equal(v2.entries[0].sticky, 2); assert.equal(v2.entries[0].chain_only, true); assert.equal(v2.entries[0].grp, 'g'); assert.equal(v2.entries[0].grp_weight, 7);
 });

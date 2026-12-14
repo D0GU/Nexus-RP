@@ -20,6 +20,9 @@ const CARDS = [
   ['refresh', 'Regenerate', [
     '↻ on a reply writes a new version; ← and → flip between versions.',
     'The ▾ menu adds a direction (“shorter, angrier”), another model, or another character saying it.']],
+  ['scroll', 'Slash commands', [
+    'Type <b>/</b> in the message box for commands: <b>/roll 2d6</b>, <b>/sys</b> a narrator note, <b>/as Kiki …</b>, <b>/scene</b>, <b>/remember</b>, <b>/pic</b>, <b>/lore</b>.',
+    '<b>/help</b> lists them all. Tab completes, Enter runs; start with // to send a message that begins with a slash.']],
   ['eye', 'Describe & impersonate', [
     '<b>Describe</b> under the message box asks for more detail about the scene, the people or the place.',
     '<b>Impersonate</b> writes your next message for you, in your persona’s voice.']],

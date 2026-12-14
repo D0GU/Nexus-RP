@@ -4,6 +4,17 @@ SillyTavern-style roleplay app at **nexus.kdash.site** with an emphasis on contr
 speech pattern. UI modelled on Ink (/mnt/data/Claude Projects/Ink). Agreed in a grilling session 2026-12-12.
 This file is the source of truth: later decisions replace the matching line. Research: `docs/research.md`.
 
+## House rules (for every agent working on Nexus)
+- **Stage, then deploy.** `npm run build` only builds `web/dist-stage`; the live site serves `web/dist`, which
+  only `npm run deploy` (scripts/deploy.sh) replaces: tests, build, a server restart only if server code changed
+  and only once no reply is being written (it polls `/api/health` busy/drafting), then an atomic switch of the web
+  files (`web/dist` -> `web/releases/<time>`, old hashed assets kept 14 days for open tabs). Never restart the
+  service or write into `web/dist` by hand. Try changes first on the stage copy: `npm run stage` (`--fresh`
+  recopies live data) serves `web/dist-stage` on 127.0.0.1:38397 with its own data in ~/.local/share/nexus-stage
+  and no OpenRouter key; tests point `NEXUS_OPENROUTER_API` at a local stand-in instead of spending.
+- **Every feature ships with its slash command(s)** in `web/src/views/slash.js` (with a /help line), in the
+  same change (user rule, 2026-12-13).
+
 ## Hosting & access
 - Public at nexus.kdash.site, own login like Ink (scrypt, 90-day remember-device, rate-limited).
 - User systemd service on kali, Node 22, port 38308 on 127.0.0.1, behind Caddy (publish script).
@@ -123,6 +134,12 @@ Measured on DeepSeek V4.1 Flash, same story, 4-6 turns each:
 - Lightbox with captions, reorder, download, delete, use as portrait. "Show in chat" posts a picture card; the model reads only the caption.
 - Clicking a character's avatar in a chat opens their gallery.
 
+## Pictures beside the chat (added 2026-12-13)
+- Like SillyTavern's gallery windows: clicking a character's avatar (or a picture posted in the chat) opens a floating, non-modal window with their gallery; the chat stays usable. Also the image button in the chat top bar (groups: pick whose pictures), and "Beside chat" in the lightbox.
+- One window per character: drag by the title bar, resize from the corner, arrows / thumbnails / ←→, double-click or the expand button for the full lightbox, Esc or × closes. `web/src/views/viewer.js`.
+- Opens beside the chat text (outside the column when it fits, else over its empty margin), above the message box. Position and size are remembered per character on the device; open windows come back after a reload.
+- Shown only in chats with that character (or the chat it was opened from); hidden on other pages. Phone-width screens (≤860px) get the lightbox instead.
+
 ## Quick start guide (added 2026-12-12)
 - Shown after login once per browser session until the user ticks "Don't show this when I log in" (stored per user in settings `ui.guideHidden`). Always available from "? Quick start" in the sidebar.
 - Sidebar "New character" opens a menu: forge from an idea, import cards, blank character.
@@ -150,3 +167,38 @@ Measured on DeepSeek V4.1 Flash, same story, 4-6 turns each:
 - Fade to black: the story cuts away from sex; romance and kissing stay.
 - The forge dialog's "Adult content allowed" box starts ticked when the setting is Explicit.
 - Explicit also covers bodies and lewd moments, not only sex (added 2026-12-12): adult women are described frankly and sexually whenever their appearance comes up (breasts, nipples through cloth, ass, hips, thighs, how clothing clings or reveals; men likewise where the scene calls for it), and any touching, groping, grinding or undressing is written in explicit terms. `BODY_RULE` also goes into forge, story newcomer cards and the "help me write" assist for characters, personas, openings and scenes; Describe (people / scene) gets an explicit cue. `isLewdScene` (touching/undressing words) triggers the in-scene reminder before sex starts.
+
+## Lorebook timing & recursion (added 2026-12-13)
+- SillyTavern World Info fields per entry: sticky, cooldown, delay (all counted in messages, as in ST), "other
+  entries can trigger this" (ST excludeRecursion inverted), "its text can trigger others" (preventRecursion
+  inverted), "only when another entry triggers it" (delayUntilRecursion), inclusion group + weight + "wins its
+  group" (groupOverride). Per book: "Entries can be triggered by other entries' text" (recursion, default on, as
+  the user's ST had it). Import/export map all of them (world files camelCase, V2 card books snake_case).
+- Engine `server/lore.js`: sticky entries first, then keyword/constant hits per book scan window, then up to 5
+  recursion passes over the activated entries' text, then one entry per inclusion group (sticky keeps its place,
+  then "wins its group" by order, else a seeded weighted pick), then the token budget.
+- Timers: `lore_log(chat_id, entry_id, turn)` records starts after a reply is saved (turn = visible messages
+  before the reply); recording deletes rows from that turn on, so swipes and deleted messages rewind correctly.
+  Previews never record. Continue/impersonate start nothing.
+- `/lore` shows what the next reply gets and why (keyword / always on / via another entry / sticky N left),
+  what matched but stayed out (cooldown, delay, group, budget) and all running timers; `/lore test <text>`.
+
+## Slash commands (added 2026-12-13)
+- Type / in the composer: popup with matching commands (prefix; help text from 3 letters), Tab completes, Enter
+  runs a complete name or completes a partial one, Esc closes. `//text` sends text starting with a slash.
+  Unknown commands and usage errors put the typed text back.
+- Commands: /help /sys /as /go /continue /regen /impersonate /describe /direct /roll · /scene /mood /tone
+  /remember /summarize · /pic /voice /persona /mute /unmute · /model /narration /title /fork /panel /inspect · /lore.
+- /sys = narrator note (role system, meta.note), read as a bracketed note, no reply. /as = a line posted as a
+  member (meta.manual), no generation. /roll = server-side crypto dice (`server/dice.js`: NdM, kh/kl, d%,
+  modifiers, label), a roll card; the characters read "Dogu rolls 2d6+1 for lockpicking: 4 + 3 + 1 = 8."
+- Parsing in `web/src/slashcore.js` (DOM-free, tested by the server suite); registry and UI in `views/slash.js`.
+
+## Voice advisor (added 2026-12-13)
+- On a character's Voice tab (and `/voice <name>: <request>`): ask for a change or a diagnosis. The helper model
+  sees the card, the current draft (unsaved edits included), the line bank, the character's last 6 replies and the
+  voice meter on them, and returns a reply, a change list, a revised profile (merged over the current one, so
+  omitted fields keep their values), lines to add and lines to retire, and a test situation.
+- Proposal card: change list, exact field diff, Preview a line (test bench on both voices), Apply (one transaction;
+  voice_source 'advisor'), Discard; after Apply, Undo (the server returns the inverse). The conversation is kept
+  per character while the app is open.

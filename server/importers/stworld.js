@@ -1,5 +1,8 @@
 // SillyTavern World Info / character_book <-> internal lorebook ENTRY.
-// ENTRY: { keys, secondary, logic, content, comment, constant, enabled, position, depth, order, probability }
+// ENTRY: { keys, secondary, logic, content, comment, constant, enabled, position, depth, order, probability,
+//          sticky, cooldown, delay, no_recurse, no_chain, chain_only, grp, grp_weight, grp_first }
+// Timing counts messages, as in SillyTavern. no_recurse = excludeRecursion (other entries can't trigger it),
+// no_chain = preventRecursion (its text triggers nothing), chain_only = delayUntilRecursion, grp_first = groupOverride.
 
 const LOGIC = ['and_any', 'not_all', 'not_any', 'and_all'];
 const POS_FROM_ST = { 0: 'before_char', 1: 'after_char', 2: 'before_char', 3: 'before_char', 4: 'depth', 5: 'after_char', 6: 'after_char' };
@@ -33,6 +36,22 @@ function probability(prob, useProb) {
   return clamp(int(prob, 100), 0, 100);
 }
 
+// Timing, recursion and inclusion-group fields; `src` holds them camelCase (world files) or snake_case (V2 card extensions).
+function extras(src = {}) {
+  const pick = (...keys) => keys.map((k) => src[k]).find((v) => v !== undefined && v !== null);
+  return {
+    sticky: clamp(int(pick('sticky'), 0), 0, 999),
+    cooldown: clamp(int(pick('cooldown'), 0), 0, 999),
+    delay: clamp(int(pick('delay'), 0), 0, 9999),
+    no_recurse: !!pick('excludeRecursion', 'exclude_recursion', 'no_recurse'),
+    no_chain: !!pick('preventRecursion', 'prevent_recursion', 'no_chain'),
+    chain_only: !!pick('delayUntilRecursion', 'delay_until_recursion', 'chain_only'),
+    grp: String(pick('group', 'grp') ?? '').trim().slice(0, 120),
+    grp_weight: clamp(int(pick('groupWeight', 'group_weight', 'grp_weight'), 100), 1, 1000),
+    grp_first: !!pick('groupOverride', 'group_override', 'grp_first'),
+  };
+}
+
 /** Normalize one entry from either ST world format or V2 character_book format. */
 export function normalizeEntry(e = {}) {
   const ext = e.extensions && typeof e.extensions === 'object' ? e.extensions : {};
@@ -50,6 +69,7 @@ export function normalizeEntry(e = {}) {
       depth: int(e.depth, 4),
       order: int(e.order, 100),
       probability: probability(e.probability, e.useProbability),
+      ...extras(e),
     };
   }
   // V2 character_book: ST stores its numeric position in extensions.position, which is more precise.
@@ -66,6 +86,7 @@ export function normalizeEntry(e = {}) {
     depth: int(ext.depth ?? e.depth, 4),
     order: int(e.insertion_order ?? e.order, 100),
     probability: probability(ext.probability ?? e.probability, ext.useProbability ?? e.useProbability),
+    ...extras({ ...e, ...ext }),
   };
 }
 
@@ -99,6 +120,8 @@ function fill(e) {
     key: e.keys, keysecondary: e.secondary, selectiveLogic: LOGIC.indexOf(e.logic ?? 'and_any'),
     content: e.content, comment: e.comment, constant: e.constant, disable: e.enabled === false,
     position: POS_TO_ST[e.position] ?? 0, depth: e.depth, order: e.order, probability: e.probability,
+    sticky: e.sticky, cooldown: e.cooldown, delay: e.delay, excludeRecursion: !!e.no_recurse, preventRecursion: !!e.no_chain,
+    delayUntilRecursion: !!e.chain_only, group: e.grp, groupWeight: e.grp_weight, groupOverride: !!e.grp_first,
   });
 }
 
@@ -120,24 +143,24 @@ export function toWorld(name, entries = []) {
       order: e.order,
       position: POS_TO_ST[e.position] ?? 0,
       disable: !e.enabled,
-      excludeRecursion: false,
-      preventRecursion: false,
-      delayUntilRecursion: false,
+      excludeRecursion: e.no_recurse,
+      preventRecursion: e.no_chain,
+      delayUntilRecursion: e.chain_only,
       probability: e.probability,
       useProbability: true,
       depth: e.depth,
-      group: '',
-      groupOverride: false,
-      groupWeight: 100,
+      group: e.grp,
+      groupOverride: e.grp_first,
+      groupWeight: e.grp_weight,
       scanDepth: null,
       caseSensitive: null,
       matchWholeWords: null,
       useGroupScoring: null,
       automationId: '',
       role: null,
-      sticky: 0,
-      cooldown: 0,
-      delay: 0,
+      sticky: e.sticky,
+      cooldown: e.cooldown,
+      delay: e.delay,
       displayIndex: i,
     };
   });
@@ -170,6 +193,15 @@ export function toCharacterBook(name, entries = []) {
         useProbability: true,
         selectiveLogic: Math.max(0, LOGIC.indexOf(e.logic)),
         display_index: i,
+        sticky: e.sticky,
+        cooldown: e.cooldown,
+        delay: e.delay,
+        exclude_recursion: e.no_recurse,
+        prevent_recursion: e.no_chain,
+        delay_until_recursion: e.chain_only,
+        group: e.grp,
+        group_override: e.grp_first,
+        group_weight: e.grp_weight,
       },
     })),
   };

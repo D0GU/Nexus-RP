@@ -5,6 +5,7 @@ import { S, avatarUrl, money } from '../state.js';
 import { refresh, navigate, setSpend, renderTopbar } from '../main.js';
 import { avatar, popMenu } from './sidebar.js';
 import { voiceEditor, chipList } from './voiceeditor.js';
+import { voiceAdvisor } from './advisor.js';
 import { renderRP } from './render.js';
 import { pickModel, shortModel } from './models.js';
 import { newChatDialog } from './home.js';
@@ -149,9 +150,11 @@ function voiceTab(body) {
   }
   const redraft = h('button.chip', { title: 'Replace the voice with a fresh draft from the card', on: { click: () => draftDialog(false) } }, icon('refresh', 13), 'Draft again from card');
   const fromRef = h('button.chip', { title: 'Paste text or upload a book/transcript the character talks in', on: { click: () => draftDialog(true) } }, icon('upload', 13), 'Draft from a reference');
-  status.append(h('div.row', C.voice_source ? h('span.muted.small', `Current voice drafted from ${C.voice_source}.`) : h('span.muted.small', 'No voice drafted yet.'), h('span.grow'), redraft, fromRef,
+  status.append(h('div.row', C.voice_source ? h('span.muted.small', C.voice_source === 'advisor' ? 'Current voice tuned with the advisor.' : `Current voice drafted from ${C.voice_source}.`) : h('span.muted.small', 'No voice drafted yet.'), h('span.grow'), redraft, fromRef,
     h('a.chip', { href: `#/ch/${C.id}/bench` }, icon('play', 13), 'Test bench'), saveBtn));
-  body.append(status, ed.el);
+  const advisor = voiceAdvisor({ C, getProfile: () => ed.get(), isDirty: () => dirty,
+    onApplied: (char) => { C = char; draft = null; dirty = false; refresh(); navigate(`#/ch/${C.id}/voice`); } });
+  body.append(status, advisor, ed.el);
 }
 
 function draftDialog(withRef) {

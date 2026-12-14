@@ -11,7 +11,8 @@ import { toggleRightPanel, renderRightPanel } from './panel.js';
 import { openInspector } from './inspector.js';
 import { awaitCodex, redrawStoryIfOpen, codexEntries, KIND_LABEL } from './story.js';
 import { splitStory } from '../../../server/storyformat.js';
-import { openGallery } from './gallery.js';
+import { openViewer, viewerOpen, closeViewer } from './viewer.js';
+import { attachSlash, runSlash } from './slash.js';
 
 let ctrl = null;          // AbortController of the running generation
 let listEl = null;
@@ -36,7 +37,7 @@ export function storyBody(text) {
   for (const s of splitStory(text, storyKnown())) {
     if (!s.speaker) { box.append(h('div.st-narr', { html: renderRP(s.text) })); continue; }
     const who = personFor(s.speaker);
-    box.append(h('div.st-beat', { dataset: { name: s.speaker } }, h('div.st-who', who.description !== undefined || S.characters.some((c) => c.id === who.id && c.name === who.name) ? h('button.av-btn', { title: `${s.speaker}'s gallery`, on: { click: () => openGallery(who) } }, avatar(who, 26)) : avatar(who, 26), h('span.st-name', s.speaker)), h('div.st-text', { html: renderRP(s.text) })));
+    box.append(h('div.st-beat', { dataset: { name: s.speaker } }, h('div.st-who', who.description !== undefined || S.characters.some((c) => c.id === who.id && c.name === who.name) ? h('button.av-btn', { title: `${s.speaker}'s pictures (beside the chat)`, on: { click: () => openViewer(who).catch(() => {}) } }, avatar(who, 26)) : avatar(who, 26), h('span.st-name', s.speaker)), h('div.st-text', { html: renderRP(s.text) })));
   }
   return box;
 }
@@ -87,6 +88,7 @@ export function chatTopbar(right) {
       if (v === null) return;
       S.chat = await patch(`/api/chats/${c.id}`, { model: v }); renderTopbar(); toast(`This chat now uses ${shortModel(v || S.settings.gen?.defaultModel)}.`);
     } } }, icon('bolt', 13), shortModel(model)),
+    h('button.icon-btn', { title: 'Pictures beside the chat', on: { click: (e) => picturesMenu(e.currentTarget) } }, icon('image')),
     h('button.icon-btn', { title: 'Inspect the request (what the model sees)', on: { click: () => openInspector(c.id, members()) } }, icon('layers')),
     h('button.icon-btn' + (S.rightPanel === 'story' ? '.on' : ''), { title: 'Story: codex & timeline', on: { click: () => panel('story') } }, icon('book')),
     h('button.icon-btn' + (S.rightPanel === 'scene' ? '.on' : ''), { title: 'Scene & mood (Ctrl+.)', on: { click: () => panel('scene') } }, icon('sliders')),
@@ -95,6 +97,13 @@ export function chatTopbar(right) {
     h('button.icon-btn', { title: 'Chat options', on: { click: (e) => chatMenu(e.currentTarget) } }, icon('dots')));
 }
 const members = () => S.chat?.members || [];
+// One character: toggle their picture window. Several: pick whose pictures to show.
+function picturesMenu(anchor) {
+  const cast = members().map((m) => S.characters.find((c) => c.id === m.id) || m);
+  if (!cast.length) return;
+  if (cast.length === 1) { if (viewerOpen(cast[0].id)) closeViewer(cast[0].id); else openViewer(cast[0]).catch(() => {}); return; }
+  popMenu(anchor, cast.map((c) => ({ label: viewerOpen(c.id) ? `${c.name} ✓` : c.name, icon: 'image', run: () => (viewerOpen(c.id) ? closeViewer(c.id) : openViewer(c).catch(() => {})) })));
+}
 function panel(tab) { toggleRightPanel(S.rightPanel === tab ? null : tab); localSet('panelOpen', !!S.rightPanel); if (S.rightPanel) localSet('panelTab', S.rightPanel); }
 
 function chatMenu(anchor) {
@@ -155,8 +164,32 @@ function drawMessages() {
     h('button.btn.primary', { on: { click: () => run({ mode: 'reply' }) } }, icon('book', 15), 'Begin the story')));
   else if (!msgs.length) listEl.append(h('div.chat-empty', h('p', 'The scene is yours to open.'), h('p.muted', 'Write what you do or say below.')));
   const lastChar = [...msgs].reverse().find((m) => m.role === 'char');
-  const tail = [...msgs].reverse().find((m) => !(m.role === 'system' && (m.meta?.describe || m.meta?.image)));
-  for (const m of msgs) listEl.append(m.role === 'system' && m.meta?.describe ? sceneEl(m) : m.role === 'system' && m.meta?.image ? pictureEl(m) : messageEl(m, m.id === lastChar?.id && m.id === tail?.id));
+  const tail = [...msgs].reverse().find((m) => m.role !== 'system');
+  for (const m of msgs) {
+    listEl.append(m.role !== 'system' ? messageEl(m, m.id === lastChar?.id && m.id === tail?.id)
+      : m.meta?.describe ? sceneEl(m) : m.meta?.image ? pictureEl(m) : m.meta?.roll ? rollEl(m) : noteEl(m));
+  }
+}
+
+// Tools shared by narrator notes and dice rolls: hide from the model, remove.
+const sysTools = (m) => h('div.msg-tools', h('span.grow'),
+  h('button.icon-btn.sm', { title: m.hidden ? 'Let the characters read it again' : 'Hide it from the characters', on: { click: async () => { await post(`/api/messages/${m.id}/hide`, { hidden: !m.hidden }); reloadChat(); } } }, icon('hide', 14)),
+  h('button.icon-btn.sm', { title: 'Remove', on: { click: async () => { await del(`/api/messages/${m.id}`); reloadChat(); } } }, icon('trash', 14)));
+
+// A narrator note (/sys): everyone reads it as a bracketed note; nobody replies to it by itself.
+function noteEl(m) {
+  return h('article.msg.sys-note' + (m.hidden ? '.hidden-msg' : ''), { 'data-id': m.id },
+    h('div.note-body', icon('scroll', 13), h('div', { html: renderRP(m.content) })), sysTools(m));
+}
+
+// A dice roll (/roll): the card shows the dice, the characters read the sentence.
+function rollEl(m) {
+  const r = m.meta.roll;
+  const detail = String(r.detail || '').replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]).replace(/~~(\d+)~~/g, '<s>$1</s>');
+  return h('article.msg.roll-msg' + (m.hidden ? '.hidden-msg' : ''), { 'data-id': m.id, title: m.content },
+    h('div.roll-card', h('span.roll-die', icon('dice', 22)),
+      h('div.roll-text', h('div.roll-head', `${r.who} rolls ${r.expr}`, r.label ? h('span.muted', ` · ${r.label}`) : null), h('div.roll-detail', { html: detail })),
+      h('span.roll-total', String(r.total))), sysTools(m));
 }
 
 // A scene description: narration card, not a character message.
@@ -185,7 +218,7 @@ function sceneEl(m) {
 function pictureEl(m) {
   const who = S.characters.find((c) => c.id === m.character_id) || { id: m.character_id, name: m.name };
   return h('article.msg.picture-msg' + (m.hidden ? '.hidden-msg' : ''), { 'data-id': m.id },
-    h('button.pic-frame', { title: 'Open the gallery', on: { click: () => openGallery(who, 0, {}).catch(() => {}) } }, h('img', { src: `/api/media/${m.meta.image}`, alt: m.meta.caption || '', loading: 'lazy' })),
+    h('button.pic-frame', { title: 'Open beside the chat', on: { click: () => openViewer(who, { file: m.meta.image }).catch(() => {}) } }, h('img', { src: `/api/media/${m.meta.image}`, alt: m.meta.caption || '', loading: 'lazy' })),
     h('div.msg-tools', h('span.msg-meta', who.name + (m.meta.caption ? ` · ${m.meta.caption}` : '')), h('span.grow'),
       h('button.icon-btn.sm', { title: m.hidden ? 'Let the model read the caption again' : 'Hide the caption from the model', on: { click: async () => { await post(`/api/messages/${m.id}/hide`, { hidden: !m.hidden }); reloadChat(); } } }, icon('hide', 14)),
       h('button.icon-btn.sm', { title: 'Remove from the chat (stays in the gallery)', on: { click: async () => { await del(`/api/messages/${m.id}`); reloadChat(); } } }, icon('trash', 14))));
@@ -219,7 +252,7 @@ function messageEl(m, isLast) {
       : h('div.msg-body', { html: renderRP(shown) });
   if (isStory()) el.classList.add('story-msg');
   const swipes = m.swipes || [];
-  const av = m.role === 'char' && who.id ? h('button.av-btn', { title: `${who.name}'s gallery`, on: { click: () => openGallery(who) } }, avatar(who, isStory() ? 24 : 30)) : avatar(who, isStory() ? 24 : 30);
+  const av = m.role === 'char' && who.id ? h('button.av-btn', { title: `${who.name}'s pictures (beside the chat)`, on: { click: () => openViewer(who).catch(() => {}) } }, avatar(who, isStory() ? 24 : 30)) : avatar(who, isStory() ? 24 : 30);
   const head = story || userBeat ? null : h('header.msg-head', av, h('span.msg-name', who.name),
     m.meta?.greeting ? h('span.msg-tag', 'greeting') : null,
     m.hidden ? h('span.msg-tag', 'hidden from the model') : null);
@@ -504,6 +537,7 @@ function drawComposer() {
   input.value = localGet(`draft:${S.chat.id}`, '');
   const fit = () => { input.style.height = 'auto'; input.style.height = Math.min(260, input.scrollHeight) + 'px'; };
   input.addEventListener('input', () => { fit(); localSet(`draft:${S.chat.id}`, input.value); });
+  attachSlash(input, () => slashCtx(input));
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey && !(innerWidth <= 860)) { e.preventDefault(); if (!ctrl) sendUser(input); }
   });
@@ -538,8 +572,30 @@ function drawComposer() {
   composerEl._send = sendBtn;
 }
 
+// What slash commands can reach: the open chat and the composer's own actions.
+function slashCtx(input) {
+  return {
+    chat: S.chat, isGroup: isGroup(), isStory: isStory(),
+    members: (S.chat?.members || []).map((m) => ({ ...(S.characters.find((c) => c.id === m.id) || {}), ...m })),
+    input, run, speaker: () => forcedSpeaker,
+    impersonate: () => impersonate(input),
+    add: (msg) => { S.chat.messages.push(msg); drawMessages(); $('#main').scrollTop = $('#main').scrollHeight; },
+    panel: (tab) => { if (tab ? S.rightPanel !== tab : S.rightPanel) panel(tab || S.rightPanel); }, // open that panel (null closes), never toggles it shut
+    refreshPanel: () => renderRightPanel(true),
+    redraw: () => { renderTopbar(); drawComposer(); drawMessages(); renderRightPanel(true); },
+    personaDialog, narrationDialog,
+  };
+}
+
 async function sendUser(input) {
-  const text = input.value.trim();
+  const raw = input.value.trim();
+  if (raw.startsWith('/') && !raw.startsWith('//')) {
+    input.value = ''; input.style.height = ''; localSet(`draft:${S.chat.id}`, '');
+    const r = await runSlash(raw, slashCtx(input));
+    if (r?.restore && !input.value) { input.value = raw; input.dispatchEvent(new Event('input')); }
+    return;
+  }
+  const text = raw.startsWith('//') ? raw.slice(1) : raw;
   if (text) {
     const msg = await post(`/api/chats/${S.chat.id}/messages`, { content: text });
     input.value = ''; input.style.height = ''; localSet(`draft:${S.chat.id}`, '');
